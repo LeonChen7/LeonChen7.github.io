@@ -5,3 +5,8 @@ build/
 .DS_Store
 *.log
 Claude outputs/
+# Visitor map: kept on this machine only, never published
+app/modules/Visitors.tsx
+app/modules/Visitors.css
+app/content/world-dots.json
+worker/

@@ -8,6 +8,14 @@ import * as news from "./News";
 import * as notes from "./Notes";
 import * as publications from "./Publications";
 
+// Modules that live only on this machine (gitignored, e.g. the visitor map).
+// When the file is not there, as in a fresh clone or on CI, it is skipped.
+const local = import.meta.glob<{ Visitors: ComponentType; isEmpty?: () => boolean }>(
+  "./Visitors.tsx",
+  { eager: true },
+);
+const visitors = local["./Visitors.tsx"];
+
 /**
  * Every module the site knows about. To add one: write a component in this
  * folder, register it here, then list its id in site.config.ts.
@@ -34,6 +42,9 @@ export const registry: Record<string, SiteModule> = {
   },
   notes: { title: "Notes", Component: notes.Notes, isEmpty: notes.isEmpty },
   gallery: { title: "Off Hours", Component: gallery.Gallery, isEmpty: gallery.isEmpty },
+  ...(visitors && {
+    visitors: { title: "Visitors", Component: visitors.Visitors, isEmpty: visitors.isEmpty },
+  }),
 };
 
 export interface ActiveModule extends SiteModule {

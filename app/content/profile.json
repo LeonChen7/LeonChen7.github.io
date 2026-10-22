@@ -1,24 +1,24 @@
 {
   "name": "Yiyu Chen",
-  "nickname": "Leon",
+  "nickname": "",
   "kicker": "",
-  "bio": "I am an undergraduate student at the [University of Illinois Urbana-Champaign](https://illinois.edu/), majoring in Computer Science & Statistics. My research interests are **Memory Management** for **Self-Evolving** LLM agents and **LLM Reasoning** with **Test-Time Training**.",
+  "bio": "I am an undergraduate student at the [University of Illinois Urbana-Champaign](https://illinois.edu/), majoring in Computer Science & Statistics. My research interests are **Memory Management** for **Long-horizon** LLM agents and **Continual Learning**.",
   "bioNote": "I'm always open to opportunities and collaborations. Feel free to reach out.",
   "interests": [
     {
-      "label": "Agent Memory Management",
+      "label": "Memory Management",
       "group": "agents"
     },
     {
-      "label": "Self-Evolving Agents",
+      "label": "Long-horizon Agent",
       "group": "agents"
     },
     {
-      "label": "Personalized Agents",
+      "label": "Personalization",
       "group": "agents"
     },
     {
-      "label": "LLM Reasoning",
+      "label": "Continual Learning",
       "group": "reasoning"
     },
     {
@@ -39,12 +39,9 @@
   ],
   "location": "Champaign, IL 61820",
   "portrait": "/assets/img/portrait.jpg",
-  "portraitSketch": "/assets/img/portrait-line.svg",
-  "portraitNote": "that's me",
-  "motto": [
-    "“We are what",
-    "we repeatedly do.”"
-  ],
-  "mottoBy": "Will Durant",
+  "portraitSketch": "/assets/img/dog-portrait.jpg",
+  "portraitNote": "",
+  "motto": [],
+  "mottoBy": "",
   "cv": "#top"
 }
