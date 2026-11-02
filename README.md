@@ -1,6 +1,6 @@
 # leonchen7.github.io
 
-Personal site of Yiyu (Leon) Chen. A static React site: every page is rendered
+A static React site: every page is rendered
 to HTML at build time and deployed to GitHub Pages by a GitHub Actions workflow.
 
 ## Run it
