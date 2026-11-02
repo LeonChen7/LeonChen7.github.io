@@ -1,11 +1,11 @@
 import { MotionConfig } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import { SharkBackground } from "./components/SharkBackground";
 import { siteConfig } from "./site.config";
 import stylesheet from "./styles/global.css?url";
 
-const FONTS =
-  "https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Caveat:wght@500;600&display=swap";
+const FONTS = "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap";
 
 export const links = () => [
   { rel: "icon", href: "/favicon.png", type: "image/png" },
@@ -22,7 +22,7 @@ const NO_JS = "[data-reveal]{opacity:1!important;transform:none!important;clip-p
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" style={{ "--accent": siteConfig.accent } as CSSProperties}>
+    <html lang="en" style={{ "--accent": siteConfig.accent, "--ocean-opacity": siteConfig.background.opacity } as CSSProperties}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -46,6 +46,7 @@ export default function App() {
   // fades only, no movement.
   return (
     <MotionConfig reducedMotion="user">
+      {siteConfig.background.sharks && <SharkBackground />}
       <Outlet />
     </MotionConfig>
   );

@@ -1,15 +1,18 @@
 :root {
+  /* Black and white only. */
   --bg: #ffffff;
-  --ink: #16181d;
-  --muted: #555b66;
-  --line: #d9dce1;
-  --chip: #b9bec7;
-  --panel: #e4e7eb;
-  --accent: #2b4fc2; /* overridden from site.config.ts */
-  --serif: "Source Serif 4", "Source Serif Pro", Georgia, serif;
-  --sans: "Hanken Grotesk", "Helvetica Neue", Helvetica, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --hand: "Caveat", "Bradley Hand", cursive;
+  --ink: #0a0a0a;
+  --muted: #737373;
+  --line: #ececec;
+  --chip: #d4d4d4;
+  --panel: #f4f4f4;
+  --accent: #0a0a0a; /* overridden from site.config.ts */
+  /* One monospace face for everything; the other names are kept so each
+     rule still says what role its text plays. */
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --serif: var(--mono);
+  --sans: var(--mono);
+  --hand: var(--mono);
   --meta: 0.875rem;
 }
 
@@ -37,20 +40,22 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--serif); /* running text; headings use --sans */
-  font-size: 1.1875rem;
-  line-height: 1.6;
+  font-family: var(--mono);
+  font-size: 1.0625rem;
+  line-height: 1.75;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip; /* the portrait is dragged in from off-screen; never scroll sideways for it */
 }
 
 a {
   color: var(--ink);
+  text-decoration-color: var(--chip);
+  text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
 
 a:hover {
-  color: var(--accent);
+  text-decoration-color: var(--ink);
 }
 
 a:focus-visible {
@@ -94,7 +99,6 @@ h3,
   justify-content: space-between;
   gap: 0.75rem 2rem;
   padding: 1.5rem 0;
-  border-bottom: 1px solid var(--line);
 }
 
 .header a {
@@ -121,10 +125,18 @@ h3,
   flex-wrap: wrap;
   gap: 0.25rem 1.75rem;
   margin-left: auto; /* stays on the right when the corner is empty */
-  font-family: var(--sans);
-  font-size: 1.05rem;
-  font-weight: 500;
+  font-size: 0.95rem;
+  font-weight: 400;
   line-height: 1;
+  text-transform: lowercase;
+}
+
+.header__nav a {
+  color: var(--muted);
+}
+
+.header__nav a:hover {
+  color: var(--ink);
 }
 
 .header__cv {
@@ -158,10 +170,11 @@ h3,
 }
 
 .hero__name {
-  font-size: clamp(2.5rem, 5vw, 4.5rem);
-  line-height: 1.02;
-  font-weight: 600;
-  letter-spacing: -0.035em;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  text-transform: lowercase;
 }
 
 .hero__nick {
@@ -170,8 +183,8 @@ h3,
 }
 
 .hero__bio {
-  font-size: 1.1875rem;
-  line-height: 1.55;
+  font-size: 1.0625rem;
+  line-height: 1.75;
   max-width: 44rem;
   text-wrap: pretty;
 }
@@ -179,12 +192,11 @@ h3,
 .hero__note {
   margin-top: 0.9rem;
   max-width: 44rem;
-  color: #6c727d; /* lighter than the body text, still readable */
-  font-style: italic;
+  color: var(--muted);
 }
 
 .hero__bio strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* inline-block so the word can be moved; see FallingKeyword in Hero.tsx */
@@ -195,14 +207,14 @@ h3,
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  font-size: 1rem; /* same typeface as the running text */
+  font-size: 0.875rem;
 }
 
 .chips li {
   border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0.3rem 0.8rem;
-  background: #f2f3f5;
+  border-radius: 4px;
+  padding: 0.25rem 0.65rem;
+  background: var(--panel);
   color: var(--ink);
   cursor: default;
   transition:
@@ -287,8 +299,8 @@ h3,
   object-fit: cover;
   object-position: 50% 62%; /* keep the face in frame when the photo is taller */
   background: var(--panel);
-  border: 2px solid var(--ink);
-  border-radius: 3px 14px 4px 12px / 12px 4px 14px 3px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }
 
 /* The two-sided portrait. The button sets the 3D depth; the card
@@ -454,8 +466,7 @@ h3,
   display: flex;
   flex-wrap: wrap;
   gap: 1rem 4rem;
-  padding: clamp(3rem, 4.5vw, 4.5rem) 0;
-  border-top: 1px solid var(--line);
+  padding: clamp(2.5rem, 4vw, 4rem) 0;
 }
 
 .section__label {
@@ -467,12 +478,16 @@ h3,
 }
 
 .section__label h2 {
-  font-size: 1.375rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  padding-left: 0.875rem;
-  border-left: 4px solid var(--bar, var(--accent));
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.75;
+  text-transform: lowercase;
+}
+
+/* A quiet "# " in front, like a heading in a plain-text file. */
+.section__label h2::before {
+  content: "# ";
+  color: var(--chip);
 }
 
 .section__body {
@@ -559,9 +574,8 @@ h3,
 }
 
 .entry h3 {
-  font-size: 1.3125rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 
 .entry__org {
@@ -570,7 +584,7 @@ h3,
 
 .entry__org strong {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .entry p {
@@ -596,7 +610,6 @@ h3,
 
 .empty-note {
   color: var(--muted);
-  font-style: italic;
 }
 
 .note-list__row {
@@ -738,6 +751,23 @@ h3,
   color: var(--muted);
 }
 
+/* ---------- background ---------- */
+
+/* The ASCII ocean (SharkBackground.tsx) is drawn light-on-black, so it is
+   inverted to dark-on-white and faded right back behind the text. */
+.ocean {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  font-family: var(--mono);
+  filter: invert(1) grayscale(1);
+  opacity: var(--ocean-opacity, 0.14);
+}
+
 /* ---------- note page ---------- */
 
 .note {
@@ -842,7 +872,6 @@ h3,
   justify-content: space-between;
   gap: 0.5rem 2rem;
   padding: 2.5rem 0 4rem;
-  border-top: 1px solid var(--line);
   font-family: var(--sans);
   font-size: var(--meta);
   color: var(--muted);

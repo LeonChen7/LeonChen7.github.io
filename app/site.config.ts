@@ -16,11 +16,11 @@ export interface ModuleEntry {
 }
 
 export const siteConfig = {
-  accent: "#2b4fc2",
-  /** Colour of the bar beside each section title, in page order. */
-  sectionColors: ["#2b4fc2", "#c2571a", "#1f7a5a", "#7a3fb8", "#b03a6e", "#0f7b8a"],
+  accent: "#0a0a0a",
   /** Sections with no content (e.g. no publications yet) stay hidden. */
   showEmptyModules: false,
+  /** ASCII sharks swimming behind the page; `opacity` sets how faint they are. */
+  background: { sharks: true, opacity: 0.14 },
   /** Doodles draw themselves stroke by stroke when scrolled into view. */
   drawDoodles: true,
   /** The German Shepherd doodle that runs around the portrait. */
