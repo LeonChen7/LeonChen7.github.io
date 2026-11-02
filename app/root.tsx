@@ -5,7 +5,7 @@ import { SharkBackground } from "./components/SharkBackground";
 import { siteConfig } from "./site.config";
 import stylesheet from "./styles/global.css?url";
 
-const FONTS = "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap";
+const FONTS = "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Major+Mono+Display&display=swap";
 
 export const links = () => [
   { rel: "icon", href: "/favicon.png", type: "image/png" },

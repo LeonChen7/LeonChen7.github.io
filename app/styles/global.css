@@ -13,6 +13,8 @@
   --serif: var(--mono);
   --sans: var(--mono);
   --hand: var(--mono);
+  /* Only for the name at the top of the home page. */
+  --display: "Major Mono Display", var(--mono);
   --meta: 0.875rem;
 }
 
@@ -170,11 +172,11 @@ h3,
 }
 
 .hero__name {
-  font-size: clamp(2rem, 4vw, 3.25rem);
+  font-family: var(--display);
+  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
   line-height: 1.1;
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  text-transform: lowercase;
+  font-weight: 400;
+  text-transform: lowercase; /* this face draws its own mix of capitals */
 }
 
 .hero__nick {
