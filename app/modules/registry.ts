@@ -40,7 +40,7 @@ export const registry: Record<string, SiteModule> = {
     Component: publications.Publications,
     isEmpty: publications.isEmpty,
   },
-  notes: { title: "Notes", Component: notes.Notes, isEmpty: notes.isEmpty },
+  notes: { title: "Blogs", Component: notes.Notes, isEmpty: notes.isEmpty },
   gallery: { title: "Off Hours", Component: gallery.Gallery, isEmpty: gallery.isEmpty },
   ...(visitors && {
     visitors: { title: "Visitors", Component: visitors.Visitors, isEmpty: visitors.isEmpty },

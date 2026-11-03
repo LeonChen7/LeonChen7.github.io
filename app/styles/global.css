@@ -631,12 +631,46 @@ h3,
 .gallery {
   display: flex;
   flex-direction: column;
-  gap: 3rem;
+  gap: 1rem; /* the toggle sits right under the paragraph */
 }
 
 .gallery__intro {
   max-width: 44rem;
   text-wrap: pretty;
+}
+
+/* "[+] show photos": a plain-text toggle. */
+.fold__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.fold__toggle:hover {
+  color: var(--ink);
+}
+
+.fold__toggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+/* Clipped while it unfolds; the padding leaves room for the raised prints at
+   the top of the pile and their shadows at the bottom. */
+.fold__body {
+  overflow: hidden;
+}
+
+.fold__body > .stack {
+  padding: 3rem 0 2rem;
 }
 
 /* A pile of prints on the left, the top one's description on the right. */

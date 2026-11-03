@@ -23,7 +23,7 @@ export default function NotePage() {
       <Header nav={activeModules()} />
       <main className="note">
         <Link to="/#notes" className="note__back">
-          ← Notes
+          ← Blogs
         </Link>
         <header>
           <time dateTime={note.date} className="row__meta">

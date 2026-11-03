@@ -10,6 +10,8 @@ import { Item } from "../motion/Reveal";
  * Content lives in app/content/gallery.json:
  * - `intro`: a short paragraph shown first ([label](url) links and **bold**
  *   work). Leave "" to hide it.
+ * The photos start folded away under a "show photos" toggle.
+ *
  * - `photos`: { src, width, height, alt, title, meta, description } — files
  *   go in public/photos/. `width`/`height` are the image's pixel size (so
  *   each print keeps its shape); `alt` says what is in the picture, for
@@ -157,6 +159,7 @@ function PhotoStack() {
 }
 
 export function Gallery() {
+  const [open, setOpen] = useState(false);
   return (
     <div className="gallery">
       {gallery.intro && (
@@ -167,7 +170,32 @@ export function Gallery() {
 
       {photos.length > 0 && (
         <Item>
-          <PhotoStack />
+          <button
+            type="button"
+            className="fold__toggle"
+            aria-expanded={open}
+            aria-controls="gallery-photos"
+            onClick={() => setOpen((o) => !o)}
+          >
+            <span aria-hidden="true">{open ? "[−]" : "[+]"}</span>
+            {open ? "hide photos" : `show photos (${photos.length})`}
+          </button>
+          {/* The photos unfold below the toggle; folded, they are not in the
+              page at all, so their images are not downloaded either. */}
+          <AnimatePresence initial={false}>
+            {open && (
+              <motion.div
+                id="gallery-photos"
+                className="fold__body"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <PhotoStack />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </Item>
       )}
     </div>
