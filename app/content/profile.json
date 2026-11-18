@@ -2,7 +2,7 @@
   "name": "Yiyu Chen",
   "nickname": "",
   "kicker": "",
-  "bio": "I am an undergraduate student at the [University of Illinois Urbana-Champaign](https://illinois.edu/), majoring in Computer Science & Statistics. My research interests are **Memory Management** for **Long-horizon** LLM agents and **Continual Learning**.",
+  "bio": "I am a Computer Science & Statistics undergraduate at the University of Illinois Urbana-Champaign. My research interest boardly lies in LLM and embodied agents, specifically focusing on **Long-horizon Memory Management** and **Continual Learning** to enable lifelong adaptation in dynamic, open-ended environments.",
   "bioNote": "I'm always open to opportunities and collaborations. Feel free to reach out.",
   "interests": [
     {
@@ -14,15 +14,11 @@
       "group": "agents"
     },
     {
-      "label": "Personalization",
-      "group": "agents"
-    },
-    {
       "label": "Continual Learning",
       "group": "reasoning"
     },
     {
-      "label": "Test-Time Training",
+      "label": "Test-Time Adaption",
       "group": "reasoning"
     }
   ],

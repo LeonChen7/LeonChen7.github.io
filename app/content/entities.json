@@ -1,0 +1,18 @@
+[
+  {
+    "match": "illinois.edu",
+    "names": [
+      "UIUC"
+    ],
+    "color": "#E84A27",
+    "logo": ""
+  },
+  {
+    "match": "gatech.edu",
+    "names": [
+      "Georgia Tech"
+    ],
+    "color": "#B3A369",
+    "logo": ""
+  }
+]

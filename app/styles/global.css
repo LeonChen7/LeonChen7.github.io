@@ -787,6 +787,49 @@ h3,
   color: var(--muted);
 }
 
+/* ---------- badges ---------- */
+
+/* Places in their own colour (see lib/format.tsx). A link to one in running
+   text is underlined in that colour. */
+.entity-underline {
+  text-decoration-color: var(--entity);
+  text-decoration-thickness: 2px;
+}
+
+.entity-underline:hover {
+  text-decoration-color: var(--entity);
+}
+
+/* Its name in an experience entry is a badge: a faint tint, a soft bottom
+   edge, and a glow on hover. */
+.entity {
+  font-style: normal;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--entity) 70%, #000);
+  background: color-mix(in srgb, var(--entity) 6%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--entity) 20%, transparent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone; /* each line keeps its own pill when it wraps */
+  transition: box-shadow 0.3s;
+}
+
+.entity:hover {
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--entity) 50%, transparent),
+    0 0 16px color-mix(in srgb, var(--entity) 25%, transparent);
+}
+
+.entity__logo {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 4px;
+  object-fit: contain;
+  vertical-align: -0.1em;
+}
+
 /* ---------- background ---------- */
 
 /* The ASCII ocean (SharkBackground.tsx) is drawn light-on-black, so it is

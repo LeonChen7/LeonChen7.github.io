@@ -1,9 +1,15 @@
 [
   {
+    "period": "2026.11 – Now",
+    "title": "Undergraduate Research Intern",
+    "org": "TASL Lab, Georgia Tech · Remote",
+    "summary": "Robot Learning"
+  },
+  {
     "period": "2026.8 – Now",
     "title": "Undergraduate Research Intern",
     "org": "iDEA-iSAIL Lab, UIUC · Urbana, IL",
-    "summary": "Memory management for LLM agents"
+    "summary": "Memory Management · Long-horizon Agent · Test-time adapation"
   },
   {
     "period": "2026.2 – 2026.5",
