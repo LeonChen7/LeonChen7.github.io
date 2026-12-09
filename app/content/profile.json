@@ -1,8 +1,8 @@
 {
   "name": "Yiyu Chen",
   "about": [
-    "Hi, I'm Yiyu, a CS & Statistics undergrad at UIUC. I work on LLM and embodied agents, mainly **long-horizon memory** and **continual learning**.",
-    "I also build software beyond research, from Go microservices to RL post-training. Some of it is on my [GitHub](https://github.com/LeonChen7)."
+    "Hi, I'm Yiyu, a CS&Stat undergrad at UIUC. I'm interested in scalable systems and also LLM agents. Currently I'm working on **long-horizon memory** and **continual learning**.",
+    "I also build software beyond research, from full-stack project to fine-tune Qwen3. Some of it is on my [GitHub](https://github.com/LeonChen7)."
   ],
   "aboutNote": "Always open to collaborations. Feel free to reach out.",
   "email": "yiyuc5@illinois.edu",

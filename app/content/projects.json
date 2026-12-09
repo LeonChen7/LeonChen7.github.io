@@ -2,13 +2,13 @@
   {
     "name": "reelzero",
     "href": "https://github.com/LeonChen7/reelzero",
-    "meta": "Go",
+    "meta": "Go, Next.js",
     "description": "a short-video microservices platform built with go-zero, with a Next.js client and live X-ray tracing"
   },
   {
     "name": "telegraph-rl",
     "href": "https://github.com/LeonChen7/telegraph-rl",
-    "meta": "Python",
+    "meta": "Python, Pytorch, RL",
     "description": "RL post-training for budget-constrained text generation on Qwen3"
   }
 ]
