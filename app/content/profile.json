@@ -1,43 +1,19 @@
 {
   "name": "Yiyu Chen",
-  "nickname": "",
-  "kicker": "",
-  "bio": "I am a Computer Science & Statistics undergraduate at the University of Illinois Urbana-Champaign. My research interest boardly lies in LLM and embodied agents, specifically focusing on **Long-horizon Memory Management** and **Continual Learning** to enable lifelong adaptation in dynamic, open-ended environments.",
-  "bioNote": "I'm always open to opportunities and collaborations. Feel free to reach out.",
-  "interests": [
-    {
-      "label": "Memory Management",
-      "group": "agents"
-    },
-    {
-      "label": "Long-horizon Agent",
-      "group": "agents"
-    },
-    {
-      "label": "Continual Learning",
-      "group": "reasoning"
-    },
-    {
-      "label": "Test-Time Adaption",
-      "group": "reasoning"
-    }
+  "about": [
+    "Hi, I'm Yiyu, a CS & Statistics undergrad at UIUC. I work on LLM and embodied agents, mainly **long-horizon memory** and **continual learning**.",
+    "I also build software beyond research, from Go microservices to RL post-training. Some of it is on my [GitHub](https://github.com/LeonChen7)."
   ],
+  "aboutNote": "Always open to collaborations. Feel free to reach out.",
   "email": "yiyuc5@illinois.edu",
   "links": [
     {
-      "label": "GitHub",
+      "label": "github",
       "href": "https://github.com/LeonChen7"
     },
     {
-      "label": "LinkedIn",
+      "label": "linkedin",
       "href": "https://www.linkedin.com/in/yiyu-chen-here"
     }
-  ],
-  "location": "Champaign, IL 61820",
-  "portrait": "/assets/img/portrait.jpg",
-  "portraitSketch": "/assets/img/dog-portrait.jpg",
-  "portraitNote": "",
-  "motto": [],
-  "mottoBy": "",
-  "cv": ""
+  ]
 }

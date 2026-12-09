@@ -1,10 +1,8 @@
 import { Link, useParams } from "react-router";
-import { Footer } from "../components/Footer";
-import { Header } from "../components/Header";
+import { Page } from "../components/Page";
 import profile from "../content/profile.json";
 import { formatDate } from "../lib/format";
 import { findNote } from "../lib/notes";
-import { activeModules } from "../modules/registry";
 import NotFound from "./not-found";
 
 export const meta = ({ params }: { params: { slug?: string } }) => {
@@ -15,28 +13,25 @@ export const meta = ({ params }: { params: { slug?: string } }) => {
   ];
 };
 
-export default function NotePage() {
+export default function BlogPost() {
   const note = findNote(useParams().slug);
   if (!note) return <NotFound />;
   return (
-    <div className="page">
-      <Header nav={activeModules()} />
-      <main className="note">
-        <Link to="/#notes" className="note__back">
-          ← Blogs
+    <Page>
+      <article className="post">
+        <Link to="/blogs" className="post__back">
+          ← blogs
         </Link>
         <header>
-          <time dateTime={note.date} className="row__meta">
+          <h1>{note.title}</h1>
+          <time dateTime={note.date} className="muted">
             {formatDate(note.date)}
           </time>
-          <h1>{note.title}</h1>
-          {note.summary && <p className="note__summary">{note.summary}</p>}
         </header>
-        <article className="prose">
+        <div className="prose">
           <note.Body />
-        </article>
-      </main>
-      <Footer />
-    </div>
+        </div>
+      </article>
+    </Page>
   );
 }

@@ -5,7 +5,8 @@ import { SharkBackground } from "./components/SharkBackground";
 import { siteConfig } from "./site.config";
 import stylesheet from "./styles/global.css?url";
 
-const FONTS = "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Major+Mono+Display&display=swap";
+const FONTS =
+  "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400&display=swap";
 
 export const links = () => [
   { rel: "icon", href: "/favicon.png", type: "image/png" },
@@ -22,7 +23,7 @@ const NO_JS = "[data-reveal]{opacity:1!important;transform:none!important;clip-p
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" style={{ "--accent": siteConfig.accent, "--ocean-opacity": siteConfig.background.opacity } as CSSProperties}>
+    <html lang="en" style={{ "--ocean-opacity": siteConfig.background.opacity } as CSSProperties}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />

@@ -1,21 +1,17 @@
 import { Link } from "react-router";
-import { Footer } from "../components/Footer";
-import { Header } from "../components/Header";
-import { activeModules } from "../modules/registry";
+import { Page } from "../components/Page";
+import { Section } from "../components/Section";
 
 export const meta = () => [{ title: "Page not found" }];
 
 export default function NotFound() {
   return (
-    <div className="page">
-      <Header nav={activeModules()} />
-      <main className="note">
-        <h1>Page not found</h1>
+    <Page>
+      <Section id="not-found" title="404">
         <p>
           There is nothing at this address. <Link to="/">Back to the home page</Link>.
         </p>
-      </main>
-      <Footer />
-    </div>
+      </Section>
+    </Page>
   );
 }

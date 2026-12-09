@@ -1,5 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
-import entities from "../content/entities.json";
+import type { ReactNode } from "react";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -8,52 +7,6 @@ export function formatDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!m) return iso;
   return `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}`;
-}
-
-/**
- * Places with their own colour (app/content/entities.json). In running text a
- * link to one (its address contains `match`) gets an underline in that colour;
- * in an experience entry the place's name (any of `names`) becomes a badge.
- * `logo` is a path under public/, or "" for none.
- */
-const entityStyle = (color: string) => ({ "--entity": color }) as CSSProperties;
-
-function Link({ href, label }: { href: string; label: string }) {
-  const entity = entities.find((e) => href.includes(e.match));
-  if (!entity) return <a href={href}>{label}</a>;
-  return (
-    <a href={href} className="entity-underline" style={entityStyle(entity.color)}>
-      {label}
-    </a>
-  );
-}
-
-/**
- * A place's name as a badge: a pill in the place's colour, with its logo,
- * that glows on hover.
- */
-function Badge({ entity, label }: { entity: (typeof entities)[number]; label: string }) {
-  return (
-    <em className="entity" style={entityStyle(entity.color)}>
-      {entity.logo && <img src={entity.logo} alt="" className="entity__logo" />}
-      {label}
-    </em>
-  );
-}
-
-const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const names = entities.flatMap((e) => e.names.map((name) => ({ name, entity: e })));
-// Longest first, so the full name wins over its abbreviation.
-names.sort((x, y) => y.name.length - x.name.length);
-const namePattern = new RegExp(`(${names.map((n) => escape(n.name)).join("|")})`, "g");
-
-/** Plain text with every known place name turned into a badge. */
-export function withBadges(text: string): ReactNode[] {
-  if (names.length === 0) return [text];
-  return text.split(namePattern).map((part, i) => {
-    const hit = names.find((n) => n.name === part);
-    return hit ? <Badge key={i} entity={hit.entity} label={part} /> : part;
-  });
 }
 
 /**
@@ -81,7 +34,11 @@ export function withLinks(
     const [part, trailing = ""] = raw.split("\u0000");
     const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
     if (link) {
-      return <Link key={i} href={link[2]} label={link[1]} />;
+      return (
+        <a key={i} href={link[2]}>
+          {link[1]}
+        </a>
+      );
     }
     const bold = /^\*\*([^*]+)\*\*$/.exec(part);
     if (!bold) return part;

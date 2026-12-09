@@ -1,29 +1,20 @@
+import { Link, NavLink } from "react-router";
 import profile from "../content/profile.json";
+import { siteConfig } from "../site.config";
 
-interface Props {
-  nav: { id: string; title: string }[];
-  /**
-   * When the live dog is on (see Shepherd.tsx), the top-left corner is kept
-   * free as its seat. Otherwise the header holds only the nav.
-   */
-  liveDog?: boolean;
-}
-
-export function Header({ nav, liveDog = false }: Props) {
+/** Name on the left, a few plain links on the right. */
+export function Header() {
   return (
     <header className="header">
-      {liveDog && <span className="header__home" data-dog-home aria-hidden="true" />}
+      <Link to="/" className="header__name">
+        {profile.name}
+      </Link>
       <nav aria-label="Primary" className="header__nav">
-        {nav.map((item) => (
-          <a key={item.id} href={`/#${item.id}`}>
-            {item.title}
-          </a>
+        {siteConfig.nav.map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.to === "/"}>
+            {item.label}
+          </NavLink>
         ))}
-        {profile.cv && (
-          <a href={profile.cv} className="header__cv">
-            CV ↗
-          </a>
-        )}
       </nav>
     </header>
   );

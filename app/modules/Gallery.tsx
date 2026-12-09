@@ -178,7 +178,7 @@ export function Gallery() {
             onClick={() => setOpen((o) => !o)}
           >
             <span aria-hidden="true">{open ? "[−]" : "[+]"}</span>
-            {open ? "hide photos" : `show photos (${photos.length})`}
+            {open ? "hide photos" : `photos (${photos.length})`}
           </button>
           {/* The photos unfold below the toggle; folded, they are not in the
               page at all, so their images are not downloaded either. */}

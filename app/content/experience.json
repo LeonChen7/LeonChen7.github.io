@@ -1,26 +1,23 @@
 [
   {
-    "period": "2026.11 – Now",
-    "title": "Undergraduate Research Intern",
-    "org": "TASL Lab, Georgia Tech · Remote",
-    "summary": "Robot Learning"
+    "org": "TASL Lab",
+    "at": "Georgia Tech",
+    "period": "2026 – now",
+    "role": "undergraduate research intern, remote",
+    "focus": "robot learning"
   },
   {
-    "period": "2026.8 – Now",
-    "title": "Undergraduate Research Intern",
-    "org": "iDEA-iSAIL Lab, UIUC · Urbana, IL",
-    "summary": "Memory Management · Long-horizon Agent · Test-time adapation"
+    "org": "iDEA-iSAIL Lab",
+    "at": "UIUC",
+    "period": "2026 – now",
+    "role": "undergraduate research intern",
+    "focus": "memory for long-horizon agents"
   },
   {
-    "period": "2026.2 – 2026.5",
-    "title": "Software Engineer Intern",
-    "org": "Entropy Zero Investment · Remote",
-    "summary": "Agentic workflow for financial data pipeline"
-  },
-  {
-    "period": "2025.8 – 2028.5",
-    "title": "B.S. in Computer Science & Statistics",
-    "org": "University of Illinois Urbana-Champaign · GPA 4.0 / 4.0",
-    "summary": "Dean's List (all semesters)"
+    "org": "Entropy Zero Investment",
+    "at": "",
+    "period": "2026",
+    "role": "software engineer intern, remote",
+    "focus": "agentic workflow for a financial data pipeline"
   }
 ]

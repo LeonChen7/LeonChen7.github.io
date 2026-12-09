@@ -1,21 +1,15 @@
+/* A narrow single column in the manner of a plain-text page: one sans-serif
+   face, black text, grey for everything secondary, "# title" section labels. */
 :root {
-  /* Black and white only. */
   --bg: #ffffff;
-  --ink: #0a0a0a;
+  --ink: #111111;
   --muted: #737373;
+  --faint: #cfcfcf; /* underlines, the "#" of a label */
   --line: #ececec;
-  --chip: #d4d4d4;
   --panel: #f4f4f4;
-  --accent: #0a0a0a; /* overridden from site.config.ts */
-  /* One monospace face for everything; the other names are kept so each
-     rule still says what role its text plays. */
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --serif: var(--mono);
-  --sans: var(--mono);
-  --hand: var(--mono);
-  /* Only for the name at the top of the home page. */
-  --display: "Major Mono Display", var(--mono);
-  --meta: 0.875rem;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --label-width: 132px;
 }
 
 *,
@@ -25,11 +19,7 @@
 }
 
 html {
-  /* Everything sized in rem scales from here: 87.5% = 14px instead of 16px. */
-  font-size: 87.5%;
   scroll-behavior: smooth;
-  /* The portrait slides in from beyond the right edge; no scrollbar for that. */
-  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -42,18 +32,18 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 1.0625rem;
-  line-height: 1.75;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 26px;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip; /* the portrait is dragged in from off-screen; never scroll sideways for it */
 }
 
 a {
   color: var(--ink);
-  text-decoration-color: var(--chip);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
   text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  text-underline-offset: 3px;
 }
 
 a:hover {
@@ -61,7 +51,7 @@ a:hover {
 }
 
 a:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -70,26 +60,31 @@ h2,
 h3,
 p {
   margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
-h1,
-h2,
-h3,
-.note-list__title {
-  font-family: var(--sans);
+strong {
+  font-weight: 500;
 }
 
-/* Uses most of a laptop/desktop screen; side padding grows with the window. */
+.muted {
+  color: var(--muted);
+}
+
+.ink {
+  color: var(--ink);
+}
+
+/* Children of a block, one under another. */
+.stack-y > * + * {
+  margin-top: 16px;
+}
+
 .page {
-  max-width: 1080px;
+  max-width: 640px;
   margin: 0 auto;
-  padding: 0 clamp(1.5rem, 4vw, 4rem);
-}
-
-.doodle {
-  display: block;
-  overflow: visible;
-  flex: none;
+  padding: 48px 20px 96px;
 }
 
 /* ---------- header ---------- */
@@ -97,533 +92,83 @@ h3,
 .header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem 2rem;
-  padding: 1.5rem 0;
+  gap: 8px 24px;
+  margin-bottom: 56px;
 }
 
-.header a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+.header__name {
+  font-weight: 500;
   text-decoration: none;
-}
-
-/* Top-left corner: the live dog's seat, when it is on. */
-.header__home {
-  flex: none;
-  width: 46px;
-  height: 44px;
-}
-
-.header__home img {
-  display: block;
-  border-radius: 10px;
 }
 
 .header__nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.75rem;
-  margin-left: auto; /* stays on the right when the corner is empty */
-  font-size: 0.95rem;
-  font-weight: 400;
-  line-height: 1;
-  text-transform: lowercase;
+  gap: 16px;
 }
 
 .header__nav a {
   color: var(--muted);
+  text-decoration: none;
 }
 
-.header__nav a:hover {
+.header__nav a:hover,
+.header__nav a.active {
   color: var(--ink);
-}
-
-.header__cv {
-  color: var(--accent);
-}
-
-/* ---------- hero ---------- */
-
-.hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 3rem 4rem;
-  padding: clamp(4rem, 7vw, 7rem) 0 clamp(4rem, 6vw, 6rem);
-}
-
-.hero__text {
-  flex: 1 1 480px;
-  max-width: 46rem;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.75rem;
-}
-
-.hero__kicker {
-  font-family: var(--sans);
-  font-size: var(--meta);
-  color: var(--muted);
-}
-
-.hero__name {
-  font-family: var(--display);
-  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
-  line-height: 1.1;
-  font-weight: 400;
-  text-transform: lowercase; /* this face draws its own mix of capitals */
-}
-
-.hero__nick {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.hero__bio {
-  font-size: 1.0625rem;
-  line-height: 1.75;
-  max-width: 44rem;
-  text-wrap: pretty;
-}
-
-.hero__note {
-  margin-top: 0.9rem;
-  max-width: 44rem;
-  color: var(--muted);
-}
-
-.hero__bio strong {
-  font-weight: 700;
-}
-
-/* inline-block so the word can be moved; see FallingKeyword in Hero.tsx */
-.chips {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-}
-
-.chips li {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 0.25rem 0.65rem;
-  background: var(--panel);
-  color: var(--ink);
-  cursor: default;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 0.25s ease;
-}
-
-/* Hovered, a chip turns over to ink and lifts off the page a little. */
-.chips li:hover {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg);
-  transform: translateY(-3px);
-  box-shadow: 0 8px 16px -8px rgb(22 24 29 / 0.45);
-}
-
-.chips li:active {
-  transform: translateY(-1px) scale(0.97);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chips li,
-  .chips li:hover,
-  .chips li:active {
-    transition: background-color 0.2s ease, color 0.2s ease;
-    transform: none;
-  }
-}
-
-.hero__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.75rem;
-  font-weight: 500;
-}
-
-.hero__links a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-
-.portrait {
-  flex: 1 1 240px;
-  max-width: clamp(260px, 22vw, 320px);
-  position: relative;
-  margin-top: 2.5rem;
-  margin-right: 3.5rem;
-  margin-bottom: 1.5rem;
-}
-
-.portrait__rig {
-  position: relative;
-}
-
-.portrait__note {
-  position: absolute;
-  top: -3.6rem;
-  left: -0.5rem;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  transform: rotate(-5deg);
-  font-family: var(--hand);
-  font-size: 1.75rem;
-  line-height: 1;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.portrait__note .doodle {
-  margin-top: 0.4rem;
-}
-
-.portrait__frame {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
-  object-position: 50% 62%; /* keep the face in frame when the photo is taller */
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-/* The two-sided portrait. The button sets the 3D depth; the card
-   inside turns over; each face hides when it is turned away. */
-.portrait__flip {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  perspective: 1200px;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.portrait__flip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 6px;
-  border-radius: 12px;
-}
-
-.portrait__card {
-  display: block;
-  position: relative;
-  transform-style: preserve-3d;
-}
-
-.portrait__card .portrait__frame {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.portrait__back {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  transform: rotateY(180deg);
-}
-
-.portrait__frame--empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.25rem;
-  text-align: center;
-  font-family: var(--sans);
-  font-size: var(--meta);
-  color: var(--muted);
-}
-
-/* The motto hangs below the portrait without changing the portrait box's
-   size (the dog's spots are measured against that box). */
-.portrait__motto {
-  position: absolute;
-  top: 100%;
-  left: 0.25rem;
-  margin: 1.75rem 0 0;
-  transform: rotate(-3deg);
-  transform-origin: left top;
-  font-family: var(--hand);
-  font-size: 1.9rem;
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
-}
-
-.handwritten__line {
-  display: block;
-}
-
-.handwritten__sign {
-  margin-top: 0.35em;
-  font-size: 0.72em;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.handwritten__letter {
-  display: inline-block;
-}
-
-.portrait__sparkle {
-  position: absolute;
-  right: -1.25rem;
-  bottom: -1.5rem;
-}
-
-.shepherd {
-  position: absolute;
-  /* left/top (set from Shepherd.tsx) place the dog's feet. */
-  width: 68px;
-  margin: -65px 0 0 -34px;
-  transform-origin: 50% 100%; /* it shrinks towards its feet when seated */
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  z-index: 1;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.shepherd:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: 6px;
-}
-
-.shepherd__hop,
-.shepherd__art {
-  display: block;
-}
-
-.shepherd__art {
-  width: 100%;
-  overflow: visible;
-}
-
-.shepherd__tail {
-  transform-box: view-box;
-  transform-origin: 59px 62px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .shepherd:hover .shepherd__tail {
-    animation: shepherd-wag 0.22s ease-in-out infinite alternate;
-  }
-}
-
-@keyframes shepherd-wag {
-  from {
-    transform: rotate(-12deg);
-  }
-  to {
-    transform: rotate(16deg);
-  }
-}
-
-/* Window too narrow for text and portrait side by side: stack them and
-   centre the portrait (with room either side for the dog). */
-@media (max-width: 900px) {
-  .hero {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .hero__text {
-    flex: none;
-    align-self: stretch;
-    max-width: none;
-  }
-
-  .portrait {
-    flex: none;
-    width: 100%;
-    max-width: min(320px, 70%);
-    margin-right: 0;
-  }
 }
 
 /* ---------- sections ---------- */
 
 .section {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem 4rem;
-  padding: clamp(2.5rem, 4vw, 4rem) 0;
+  display: grid;
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  margin-bottom: 48px;
 }
 
 .section__label {
-  flex: 1 1 200px;
-  max-width: 22rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.section__label h2 {
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.75;
+  color: var(--muted);
   text-transform: lowercase;
 }
 
-/* A quiet "# " in front, like a heading in a plain-text file. */
-.section__label h2::before {
+/* "# about", like a heading in a plain-text file. */
+.section__label::before {
   content: "# ";
-  color: var(--chip);
+  color: var(--faint);
 }
 
-.section__body {
-  flex: 999 1 560px;
-  min-width: 0;
+@media (max-width: 560px) {
+  .section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section__label {
+    margin-bottom: 6px;
+  }
 }
 
-.rows {
+/* Title on the left, a date or year on the right, detail below in grey. */
+.entry__line {
   display: flex;
-  flex-direction: column;
-  gap: 1rem;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
 }
 
-.rows--loose {
-  gap: 2.25rem;
+.entry__meta {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.row {
+.entry__detail {
+  color: var(--muted);
+}
+
+.links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 2rem;
-}
-
-.row__meta {
-  flex: 0 0 9rem;
-  font-family: var(--sans);
-  font-size: var(--meta);
-  color: var(--muted);
-  line-height: 1.9;
-}
-
-.row__main {
-  flex: 1 1 20rem;
-  min-width: 0;
-}
-
-/* Dots joined by a line, newest entry first. */
-.timeline {
-  position: relative;
-  padding-left: 1.75rem;
-}
-
-.timeline::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 0.75rem;
-  bottom: 0.25rem;
-  width: 2px;
-  background: var(--line);
-}
-
-.timeline__item {
-  position: relative;
-}
-
-/* Keep the text column lined up with the other sections. */
-.timeline .row__meta {
-  flex-basis: calc(9rem - 1.75rem);
-}
-
-.timeline__item::before {
-  content: "";
-  position: absolute;
-  left: -1.75rem;
-  top: 0.5rem;
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
-  background: var(--bg);
-}
-
-.timeline__item:first-child::before {
-  border-color: var(--accent);
-}
-
-.entry {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-width: 48rem;
-}
-
-.entry h3 {
-  font-size: 1.0625rem;
-  font-weight: 700;
-}
-
-.entry__org {
-  color: var(--muted);
-}
-
-.entry__org strong {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.entry p {
-  margin-top: 0.5rem;
-  max-width: 44rem;
-}
-
-.entry__links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1.25rem;
-  font-family: var(--sans);
-  font-size: var(--meta);
-  color: var(--muted);
-}
-
-.entry__links a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-
-.empty-note {
-  color: var(--muted);
-}
-
-.note-list__row {
-  padding: 0.875rem 0;
-  border-bottom: 1px solid var(--line);
-  text-decoration: none;
-  min-height: 44px;
-}
-
-.note-list__title {
-  font-size: 1.1875rem;
-  font-weight: 500;
+  gap: 16px;
 }
 
 /* ---------- gallery ---------- */
@@ -631,11 +176,10 @@ h3,
 .gallery {
   display: flex;
   flex-direction: column;
-  gap: 1rem; /* the toggle sits right under the paragraph */
+  gap: 4px; /* the toggle sits right under the paragraph */
 }
 
 .gallery__intro {
-  max-width: 44rem;
   text-wrap: pretty;
 }
 
@@ -643,13 +187,12 @@ h3,
 .fold__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 0.6em;
-  min-height: 44px;
+  gap: 0.35em;
+  min-height: 32px;
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
-  font-size: 0.9375rem;
   color: var(--muted);
   cursor: pointer;
 }
@@ -670,7 +213,7 @@ h3,
 }
 
 .fold__body > .stack {
-  padding: 3rem 0 2rem;
+  padding: 24px 0 16px;
 }
 
 /* A pile of prints on the left, the top one's description on the right. */
@@ -678,7 +221,7 @@ h3,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2rem 3.5rem;
+  gap: 24px 32px;
 }
 
 .stack__pile {
@@ -693,17 +236,17 @@ h3,
   position: absolute;
   inset: 0;
   margin: auto; /* centres prints that are narrower or shorter than the box */
-  border-radius: 14px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--panel);
-  border: 1px solid var(--chip);
+  border: 1px solid var(--line);
   box-shadow: 0 10px 30px -12px rgb(22 24 29 / 0.35);
   padding: 0;
   cursor: pointer;
 }
 
 .stack__card:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ink);
   outline-offset: 4px;
 }
 
@@ -721,14 +264,14 @@ h3,
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 4px;
   min-height: 9rem;
 }
 
 .stack__tell {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 4px;
 }
 
 .typewriter__rest {
@@ -740,7 +283,7 @@ h3,
   width: 2px;
   height: 1.05em;
   margin: 0 1px -0.15em;
-  background: var(--accent);
+  background: var(--ink);
   animation: caret-blink 1s steps(1) infinite;
 }
 
@@ -770,10 +313,7 @@ h3,
 }
 
 .stack__text h3 {
-  font-size: 1.5rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
+  font-weight: 500;
 }
 
 .stack__text p {
@@ -781,53 +321,7 @@ h3,
 }
 
 .stack__meta {
-  font-family: var(--sans);
-  font-size: var(--meta);
-  font-weight: 400;
   color: var(--muted);
-}
-
-/* ---------- badges ---------- */
-
-/* Places in their own colour (see lib/format.tsx). A link to one in running
-   text is underlined in that colour. */
-.entity-underline {
-  text-decoration-color: var(--entity);
-  text-decoration-thickness: 2px;
-}
-
-.entity-underline:hover {
-  text-decoration-color: var(--entity);
-}
-
-/* Its name in an experience entry is a badge: a faint tint, a soft bottom
-   edge, and a glow on hover. */
-.entity {
-  font-style: normal;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--entity) 70%, #000);
-  background: color-mix(in srgb, var(--entity) 6%, transparent);
-  border-bottom: 2px solid color-mix(in srgb, var(--entity) 20%, transparent);
-  border-radius: 4px;
-  padding: 1px 6px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone; /* each line keeps its own pill when it wraps */
-  transition: box-shadow 0.3s;
-}
-
-.entity:hover {
-  box-shadow:
-    0 0 8px color-mix(in srgb, var(--entity) 50%, transparent),
-    0 0 16px color-mix(in srgb, var(--entity) 25%, transparent);
-}
-
-.entity__logo {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  margin-right: 4px;
-  object-fit: contain;
-  vertical-align: -0.1em;
 }
 
 /* ---------- background ---------- */
@@ -847,64 +341,39 @@ h3,
   opacity: var(--ocean-opacity, 0.14);
 }
 
-/* ---------- note page ---------- */
+/* ---------- blog post ---------- */
 
-.note {
-  max-width: 42rem;
-  padding: 3.5rem 0 5rem;
+.post {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 24px;
 }
 
-.note h1 {
-  font-size: clamp(2rem, 5vw, 3rem);
-  line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  margin-top: 0.5rem;
+.post__back {
+  align-self: flex-start;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.post__back:hover {
+  color: var(--ink);
+}
+
+.post h1 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
   text-wrap: balance;
 }
 
-.note__back {
-  font-family: var(--sans);
-  font-size: var(--meta);
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  align-self: flex-start;
-}
-
-.note__summary {
-  color: var(--muted);
-  font-size: 1.3125rem;
-  margin-top: 0.75rem;
-}
-
-.prose {
-  font-size: 1.25rem;
-  line-height: 1.7;
-}
-
 .prose > * + * {
-  margin-top: 1.25rem;
+  margin-top: 16px;
 }
 
 .prose h2,
 .prose h3 {
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  margin-top: 2.5rem;
-}
-
-.prose h2 {
-  font-size: 1.5rem;
-}
-
-.prose h3 {
-  font-size: 1.1875rem;
+  font-weight: 500;
+  margin-top: 32px;
 }
 
 .prose code {
@@ -916,9 +385,8 @@ h3,
 }
 
 .prose pre {
-  background: var(--ink);
-  color: var(--bg);
-  padding: 1rem 1.25rem;
+  background: var(--panel);
+  padding: 12px 16px;
   border-radius: 4px;
   overflow-x: auto;
   line-height: 1.55;
@@ -930,28 +398,13 @@ h3,
 }
 
 .prose blockquote {
-  margin-left: 0;
-  margin-right: 0;
-  padding-left: 1.25rem;
+  margin: 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
   color: var(--muted);
-  font-style: italic;
 }
 
 .prose img {
   max-width: 100%;
   height: auto;
-}
-
-/* ---------- footer ---------- */
-
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 2rem;
-  padding: 2.5rem 0 4rem;
-  font-family: var(--sans);
-  font-size: var(--meta);
-  color: var(--muted);
 }

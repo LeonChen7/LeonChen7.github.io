@@ -1,3 +1,4 @@
+import { Entry } from "../components/Entry";
 import profile from "../content/profile.json";
 import data from "../content/publications.json";
 import { Item } from "../motion/Reveal";
@@ -8,7 +9,7 @@ import { Item } from "../motion/Reveal";
  *
  * One entry in `items`, e.g.
  * { "title": "…", "authors": ["Yiyu Chen", "…"], "venue": "NeurIPS", "year": 2027,
- *   "links": { "PDF": "https://…", "Code": "https://…" } }
+ *   "links": { "pdf": "https://…", "code": "https://…" } }
  */
 interface Publication {
   title: string;
@@ -23,32 +24,25 @@ const publications = data.items as Publication[];
 export const isEmpty = () => publications.length === 0 && !data.note;
 
 export function Publications() {
-  if (publications.length === 0) return <p className="empty-note">{data.note}</p>;
+  if (publications.length === 0) return <p className="muted">{data.note}</p>;
   return (
-    <div className="rows rows--loose">
+    <div className="stack-y">
       {publications.map((pub) => (
         <Item key={pub.title}>
-          <article className="entry">
-            <h3>{pub.title}</h3>
-            <div className="entry__org">
-              {pub.authors.map((author, i) => (
-                <span key={author}>
-                  {i > 0 && ", "}
-                  {author === profile.name ? <strong>{author}</strong> : author}
-                </span>
-              ))}
-            </div>
-            <div className="entry__links">
-              <span>
-                {pub.venue} {pub.year}
+          <Entry title={<strong>{pub.title}</strong>} meta={[pub.venue, pub.year].filter(Boolean).join(" ")}>
+            {pub.authors.map((author, i) => (
+              <span key={author}>
+                {i > 0 && ", "}
+                {author === profile.name ? <span className="ink">{author}</span> : author}
               </span>
-              {Object.entries(pub.links ?? {}).map(([label, href]) => (
-                <a key={label} href={href}>
-                  {label}
-                </a>
-              ))}
-            </div>
-          </article>
+            ))}
+            {Object.entries(pub.links ?? {}).map(([label, href]) => (
+              <span key={label}>
+                {" · "}
+                <a href={href}>{label}</a>
+              </span>
+            ))}
+          </Entry>
         </Item>
       ))}
     </div>

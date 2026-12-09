@@ -1,12 +1,13 @@
 import type { PresetName } from "./motion/presets";
 
 /**
- * The one place that decides what the home page shows.
+ * The one place that decides what the site shows.
  *
- * - `modules`: which sections appear and in what order. Remove a line (or set
- *   `enabled: false`) to hide one; reorder lines to reorder the page. The
- *   nav and the title-bar colours follow automatically.
- * - `motion`: the entrance animation for that section, by preset name
+ * - `nav`: the links at the top right of every page.
+ * - `modules`: the sections of the home page, in order. Remove a line (or set
+ *   `enabled: false`) to hide one; reorder lines to reorder the page. Each
+ *   section's title comes from app/modules/registry.ts.
+ * - `motion`: a section's entrance animation, by preset name
  *   (see app/motion/presets.ts). "none" turns it off.
  */
 export interface ModuleEntry {
@@ -16,24 +17,23 @@ export interface ModuleEntry {
 }
 
 export const siteConfig = {
-  accent: "#0a0a0a",
-  /** Sections with no content (e.g. no publications yet) stay hidden. */
+  nav: [
+    { label: "about", to: "/" },
+    { label: "blogs", to: "/blogs" },
+    { label: "projects", to: "/projects" },
+  ],
+  /** Sections with no content stay hidden. */
   showEmptyModules: false,
   /** ASCII sharks swimming behind the page; `opacity` sets how faint they are. */
-  background: { sharks: true, opacity: 0.14 },
-  /** Doodles draw themselves stroke by stroke when scrolled into view. */
-  drawDoodles: true,
-  /** The German Shepherd doodle that runs around the portrait. */
-  portraitPet: false,
-  /** Opening animation: the dog drags the portrait in from off-screen. */
-  portraitIntro: false,
-  hero: { motion: "stagger" as PresetName },
+  background: { sharks: false, opacity: 0.12 },
   modules: [
-    { id: "news", motion: "fadeUp" },
-    { id: "experience", motion: "stagger" },
-    { id: "publications", motion: "stagger" },
-    { id: "notes", motion: "stagger" },
-    { id: "gallery", motion: "stagger" },
-    { id: "visitors", motion: "fadeUp" },
+    { id: "about", motion: "fadeUp" },
+    { id: "experience", motion: "fadeUp" },
+    // Kept for later; turn on when there is something to show.
+    { id: "news", enabled: false, motion: "fadeUp" },
+    { id: "publications", enabled: false, motion: "fadeUp" },
+    { id: "gallery", motion: "fadeUp" },
+    { id: "links", motion: "fadeUp" },
+    { id: "visitors", enabled: false, motion: "fadeUp" },
   ] as ModuleEntry[],
 };

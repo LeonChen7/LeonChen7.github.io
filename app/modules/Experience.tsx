@@ -1,20 +1,29 @@
+import { Entry } from "../components/Entry";
 import experience from "../content/experience.json";
-import { withBadges } from "../lib/format";
 import { Item } from "../motion/Reveal";
 
+/**
+ * app/content/experience.json, newest first. Each entry:
+ * { org, at (where, optional), period, role, focus (optional) }
+ */
 export const isEmpty = () => experience.length === 0;
 
 export function Experience() {
   return (
-    <div className="rows rows--loose timeline">
-      {experience.map((entry) => (
-        <Item key={entry.title + entry.period} className="row timeline__item">
-          <div className="row__meta">{entry.period}</div>
-          <article className="row__main entry">
-            <h3>{entry.title}</h3>
-            <div className="entry__org">{withBadges(entry.org)}</div>
-            {entry.summary && <p>{entry.summary}</p>}
-          </article>
+    <div className="stack-y">
+      {experience.map((e) => (
+        <Item key={e.org + e.period}>
+          <Entry
+            title={
+              <>
+                <strong>{e.org}</strong>
+                {e.at && <span className="muted"> @ {e.at}</span>}
+              </>
+            }
+            meta={e.period}
+          >
+            {[e.role, e.focus].filter(Boolean).join(" · ")}
+          </Entry>
         </Item>
       ))}
     </div>
