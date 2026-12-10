@@ -29,11 +29,13 @@ export const siteConfig = {
   modules: [
     { id: "about", motion: "fadeUp" },
     { id: "experience", motion: "fadeUp" },
+    { id: "education", motion: "fadeUp" },
     // Kept for later; turn on when there is something to show.
     { id: "news", enabled: false, motion: "fadeUp" },
     { id: "publications", enabled: false, motion: "fadeUp" },
-    { id: "gallery", motion: "fadeUp" },
+    { id: "gallery", enabled: false, motion: "fadeUp" },
     { id: "links", motion: "fadeUp" },
+    { id: "opportunity", motion: "fadeUp" },
     { id: "visitors", enabled: false, motion: "fadeUp" },
   ] as ModuleEntry[],
 };

@@ -2,10 +2,12 @@ import type { ComponentType } from "react";
 import type { PresetName } from "../motion/presets";
 import { siteConfig } from "../site.config";
 import * as about from "./About";
+import * as education from "./Education";
 import * as experience from "./Experience";
 import * as gallery from "./Gallery";
 import * as links from "./Links";
 import * as news from "./News";
+import * as opportunity from "./Opportunity";
 import * as publications from "./Publications";
 
 // Modules that live only on this machine (gitignored, e.g. the visitor map).
@@ -30,6 +32,7 @@ export interface SiteModule {
 
 export const registry: Record<string, SiteModule> = {
   about: { title: "About", Component: about.About, isEmpty: about.isEmpty },
+  education: { title: "Education", Component: education.Education, isEmpty: education.isEmpty },
   experience: { title: "Experience", Component: experience.Experience, isEmpty: experience.isEmpty },
   news: { title: "News", Component: news.News, isEmpty: news.isEmpty },
   publications: {
@@ -37,8 +40,13 @@ export const registry: Record<string, SiteModule> = {
     Component: publications.Publications,
     isEmpty: publications.isEmpty,
   },
-  gallery: { title: "More", Component: gallery.Gallery, isEmpty: gallery.isEmpty },
+  gallery: { title: "Offhours", Component: gallery.Gallery, isEmpty: gallery.isEmpty },
   links: { title: "Links", Component: links.Links, isEmpty: links.isEmpty },
+  opportunity: {
+    title: "Status",
+    Component: opportunity.Opportunity,
+    isEmpty: opportunity.isEmpty,
+  },
   ...(visitors && {
     visitors: { title: "Visitors", Component: visitors.Visitors, isEmpty: visitors.isEmpty },
   }),

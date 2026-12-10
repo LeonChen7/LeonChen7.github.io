@@ -2,13 +2,24 @@
   {
     "name": "reelzero",
     "href": "https://github.com/LeonChen7/reelzero",
-    "meta": "Go, Next.js",
-    "description": "a short-video microservices platform built with go-zero, with a Next.js client and live X-ray tracing"
+    "meta": "Go, gRPC, Kafka, Redis, Next.js",
+    "description": "a short-video microservices platform built with go-zero, with a Next.js client and live X-ray tracing",
+    "preview": "reelzero"
   },
   {
     "name": "telegraph-rl",
     "href": "https://github.com/LeonChen7/telegraph-rl",
-    "meta": "Python, Pytorch, RL",
-    "description": "RL post-training for budget-constrained text generation on Qwen3"
+    "status": "in progress",
+    "meta": "PyTorch, Qwen3, LoRA, GRPO / PPO",
+    "description": "RL post-training for budget-constrained text generation on Qwen3",
+    "preview": "telegraph-rl"
+  },
+  {
+    "name": "panflow",
+    "href": "https://github.com/LeonChen7/panflow",
+    "status": "in progress",
+    "meta": "Kafka, Iceberg, DuckDB, dbt, Spark",
+    "description": "a local-first LLM agent observability lakehouse and automated GRPO data flywheel",
+    "preview": "panflow"
   }
 ]

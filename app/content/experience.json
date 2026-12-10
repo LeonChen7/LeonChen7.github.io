@@ -3,21 +3,21 @@
     "org": "TASL Lab",
     "at": "Georgia Tech",
     "period": "2026.12 – now",
-    "role": "undergraduate research intern, remote",
-    "focus": "robot learning and robot-use agent"
+    "role": "research intern",
+    "focus": "robot learning"
   },
   {
     "org": "iDEA-iSAIL Lab",
     "at": "UIUC",
     "period": "2026.8 – now",
-    "role": "undergraduate research intern",
+    "role": "research intern",
     "focus": "memory for long-horizon agents"
   },
   {
     "org": "Entropy Zero Investment",
     "at": "",
-    "period": "2026",
+    "period": "2026.2 - 2026.5",
     "role": "software engineer intern, remote",
-    "focus": "agentic workflow for a financial data pipeline"
+    "focus": "financial RAG agent"
   }
 ]
