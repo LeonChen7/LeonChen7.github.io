@@ -6,7 +6,7 @@ import type { Config } from "@react-router/dev/config";
 // files starting with "_" (e.g. _template.mdx) are skipped.
 function notePaths(): string[] {
   return readdirSync("app/content/notes")
-    .filter((f) => f.endsWith(".mdx") && !f.startsWith("_"))
+    .filter((f) => f.endsWith(".mdx") && !f.startsWith("_") && !f.endsWith(".zh.mdx"))
     .map((f) => `/blogs/${f.replace(/\.mdx$/, "")}`);
 }
 

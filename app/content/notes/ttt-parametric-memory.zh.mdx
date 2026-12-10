@@ -1,0 +1,133 @@
+---
+title: 参数化记忆与非线性状态压缩
+date: 2026-12-10
+summary: 从几何直觉理解 Test-Time Training——为什么线性状态会撞上秩墙，以及当隐藏状态变成可折叠曲面后发生了什么。
+---
+
+import { ActivationLifeDrawer } from "../../components/ttt/ActivationLifeDrawer";
+import { AddressingDrawerWidget } from "../../components/ttt/AddressingDrawerWidget";
+import { ConfigShadowingWidget } from "../../components/ttt/ConfigShadowingWidget";
+import { Exp1CapacityChart } from "../../components/ttt/Exp1CapacityChart";
+import { Exp2StabilityWidget } from "../../components/ttt/Exp2StabilityWidget";
+import { Exp3MinibatchWidget } from "../../components/ttt/Exp3MinibatchWidget";
+import { ManifoldFoldWidget } from "../../components/ttt/ManifoldFoldWidget";
+import { RigidPlaneWidget } from "../../components/ttt/RigidPlaneWidget";
+
+序列建模归根到底只做一件事：把不断变长的历史前缀 $x_{1:t}$ 压缩进一个状态 $S_t$，用来预测下一个 token $x_{t+1}$。
+
+把三种主流做法想成考试时的三种记笔记方式：
+
+- **KV Cache（Transformer）：** 开卷把整本教材摊在桌上——查哪页都准，代价是桌面空间和显存带宽随上下文长度线性膨胀 $O(t)$。
+- **线性注意力 / 状态空间模型：** 只准带一张固定大小的半透明纸，每读到一条新知识就直接叠写在旧字迹上——解码成本锁死在 $O(1)$，但行数一多，笔迹互相穿透糊成一团。
+- **Test-Time Training（TTT）：** 一边读，一边合上书给自己出 1 道填空题；猜错了就当场用梯度微调脑子里的微型网络——记忆不再是“叠写纸条”，而是“现场拟合出的函数”。
+
+在进入几何空间之前，先看一个开发中最常见的场景：Agent 连续读进同一个代码库里的三份服务配置（`auth`、`billing`、`search`），它们的键向量在语义空间里挤得很近——
+
+<ConfigShadowingWidget />
+
+试着拖动 `search.timeout`：在 `TTT-Linear` 里，一旦把 `search` 调到 `120s`，`billing.timeout` 就会被生生拽离 `5s`。下面我们把这种“串台”拆成一眼看懂的空间图像。
+
+## 1. 线性记忆是一块刚性平板
+
+把每一条要记住的键值对 $(k_i, v_i)$ 想象成插在地面坐标 $k_i$ 上、高度为 $v_i$ 的一根**标杆（pin）**。那么线性记忆 $f(k; W) = Wk$，本质上就是一块被钉死在原点 $(0, 0, 0)$ 的**刚性平板**，它必须靠整体倾斜来同时够到所有标杆的顶端。
+
+在 Test-Time Training（`TTT-Linear`）里，写入一个新 token 就等价于在自监督重建损失 $\mathcal{L}(W; k_t, v_t) = \frac{1}{2}\|W k_t - v_t\|^2$ 上做一步在线梯度下降：
+
+$$W_t = W_{t-1} - \eta (W_{t-1} k_t - v_t) k_t^\top$$
+
+仔细看这个更新式——它严格就是 DeltaNet 与门控线性注意力背后的 **Delta Rule**：先擦除旧的线性预测 $W_{t-1} k_t$，算出残差，再沿着 $k_t^\top$ 方向推动权重矩阵。
+
+<RigidPlaneWidget />
+
+切换上面三组预设，两条物理限制会立刻暴露出来：
+
+- **秩墙（Rank wall）。** 当键彼此正交且数量不超过维度 $d$（`2 个正交键`），刚性板可以零误差贴在每根标杆顶端（`MSE = 0`）。一旦加上第 3 根标杆（`+ 第 3 根标杆`），或者干脆把两根标杆放在同一条语义射线上（`共线相关键`），无论怎么绕原点倾斜都无法同时碰触它们——因为任何过原点的平面必然满足 $f(-k) = -f(k)$。
+- **全局力矩（Global torque）。** 每一次 Delta-Rule 写入都会对整张矩阵施加一次稠密的秩一扰动。为了去够新来的那一根标杆，整块平板不得不偏转，从而把先前已经贴合的旧记忆撬离表面。
+
+真实序列里的 token 键从来不是各向同性的，它们往往挤在低维语义子空间里。只要记忆本身还是线性的，记忆容量就受限于子空间的秩，而不是参数数量。想在同样的字节预算里装下更多关联记忆，这张平面本身必须能够弯折。
+
+## 2. 折叠曲面：折纸 vs. 弹性薄膜
+
+把单层线性矩阵换成带激活函数的双层 MLP（`TTT-MLP`）：
+
+$$f(k; W_1, b_1, W_2) = W_2\,\sigma(W_1 k + b_1)$$
+
+从空间几何上看，第一层的每一个隐藏神经元 $j$ 都在键平面上画了一条**折痕 / 边界线** $w_{1,j}^\top k + b_{1,j} = 0$：
+
+- **ReLU** 把平面变成了分片线性的**折纸（origami）**——沿每一道折痕硬生生掰开，让原本共线的区域各自获得独立斜率；
+- **SiLU** 则把平面变成了一张光滑的**弹性薄膜**——用平滑连续的波浪绕开尖锐折角，把挤在同一方向上的标杆顶进各自的局部凹凸；
+- **SwiGLU** 进一步把两路投影相乘——$\text{SiLU}(W_g k + b_g) \odot (W_u k + b_u)$——让一条分支当光滑阀门去调制另一条线性通路，雕出更陡峭贴合的高阶凹凸。
+
+<ActivationLifeDrawer />
+
+<ManifoldFoldWidget />
+
+这种空间折叠在高维里究竟换来了多少实实在在的记忆容量，还是全靠堆参数？为了公平检验，我们在 $d=16$ 上同时跑了**同线性预算**的窄层（`h=8`，264 参 vs 线性 256 参）、宽隐层（`h=64`，2112 参）以及**严格同参数量的 `SwiGLU`**（`h=42`，三套矩阵共 2100 参）：
+
+<Exp1CapacityChart />
+
+真实数值把三个现象摊得很清楚——两个印证直觉（尤其是 SwiGLU），一个给出冷静限制：
+
+1. **相关键一旦落在低维子空间，非线性折叠立刻打破线性秩墙。** 当键被限制在 4 维子空间时，线性模型在 $N=4$ 之后当场撞墙（`MSE 0.059 → 0.758`）；即便是严格卡死同参数量的窄层 `TTT-MLP (h=8)`，也在所有 $N \ge 8$ 时稳定反超线性状态。
+2. **同参数预算下，主角 `SwiGLU` 显著拉高了单位参数的记忆密度。** 哪怕为了守住 ~2100 参把隐层宽度从 `h=64` 压到 `h=42`，`SwiGLU` 在全秩过载（$N=48$）时仍把误差比 `SiLU` 压低 $11\times$ 以上（`0.037` vs `0.428`），在 Rank-4 子空间全段也大幅领先 `SiLU`（$N=20$ 时 `0.334` vs `0.570`）。
+3. **全秩各向同性键下，非线性并非白拿的午餐。** 当键本身均匀撑满全部 16 维时，`h=8` 反而在隐层形成了一道窄于 $d=16$ 的信息瓶颈，在 $N \le 24$ 时比线性还差，直到 $N \ge 32$ 过载区才反超。
+
+## 3. 带锁的抽屉与带质量的滚珠：单步写入的瞬时动态
+
+静态容量只是硬币的一面。推理时 token 是流式到达的——你不可能反复遍历 25 遍去慢慢折纸，而是每个新 token 来临时只做**一步**更新；你往往希望更新 `auth` 的规则时，不要把 `billing` 那格记忆也一起晃散。
+
+把 `TTT-MLP` 第一层权重在收到预测残差 $e_t = \hat{v}_t - v_t$ 时的梯度写出来：
+
+$$\nabla_{W_1} \mathcal{L} = \big((W_2^\top e_t) \odot \sigma'(W_1 k_t + b_1)\big)\,k_t^\top$$
+
+盯住中间的激活函数导数 $\sigma'(W_1 k_t + b_1)$。在线性状态里，$\nabla_W \mathcal{L}$ 是一个稠密的秩一矩阵，每次写入都会波及几乎整张权重表；而在 MLP 里，导数天然变成了**一排带锁的抽屉**：方向和当前 $k_t$ 无关的行看到 $\sigma'(\cdot) \approx 0$，被机械锁死在原地，只有语义对齐的局部几行真正吃进这次写入。
+
+<AddressingDrawerWidget />
+
+不过上面**实验 2A** 的读数也揭示了一个很关键的对比：`ReLU` 把活跃行压到 `28.1%`（对比线性 `87.5%`），但裸双层网络单步大更新仍会把旧记忆扰动（`old_MSE +0.115`）；而 **`SwiGLU`** 靠双路乘法门控，既把活跃行从 `SiLU` 的 `84.4%` 压半到 **`40.6%`**，又把单步旧记忆干扰压低了 3 倍多（`+0.234 → +0.065`），同时保住了光滑曲率。
+
+把长文本里的信息流想成一条掺杂了**一次性噪音**（一段报错日志、一句跑题插曲）的轨道，而在线梯度下降就是滚在损失地形上的一颗珠子：
+
+- **ReLU 的 V 形折痕** 充满尖锐拐角，步子一大滚珠就在折角两边反复弹跳卡住（实验 2B 里近 16 步召回 MSE 最好也停在 `0.819`）；
+- **SiLU 的光滑碗底** 允许珠子顺滑滑向低谷（`0.575`），可一旦步长 $\eta$ 拉到 `1.00`，无阻尼的纯 SGD 会受一次脉冲直接飞出碗外（`发散`）；
+- 给珠子加上**质量（动量 Momentum）**和温和拉回原点的**衰减弹簧（即 Titans 的遗忘门递推 $M_t = (1 - \alpha_t) M_{t-1} + S_t$）**，即使在 $\eta = 1.00$ 下也能吸收噪音稳稳落地（`0.742`）。
+
+这里顺手解开一个非常反直觉的现象：在**实验 1**（25 轮稳态）里领先 `SiLU` 11 倍的 **`SwiGLU`**，一到单遍流式的**实验 2B** 裸跑居然几乎推不动（`1.000 → 0.926`）。原因就在它的乘法门控 $g \odot u$：冷启动下两路各自缩小 $1/\sqrt{d}$，相乘导致隐藏层信号方差直接坍缩 $1/d$；如果硬把初始化方差拉大，又会触发对权重的三次方耦合爆炸。
+
+这也正是原论文给出的答案：**Sun et al. (2024)** 在 TTT-MLP 内部加了 `LayerNorm + Residual`（$f_W(x) = x + \text{LN}(W_2\,\text{GELU}(W_1 x))$），**Titans** 的神经记忆模块同样在 `SwiGLU` 外包了归一化与残差（$f_W(x) = x + \text{LN}(W_3(\text{SiLU}(W_1 x) \odot W_2 x))$）。我们照此给 `SwiGLU` 隐藏积补上一层零参数的 **Inner `RMSNorm`** 后，它立刻从“推不动”（`0.971`）翻身成为**实验 2B 全场最低误差**（$\eta=0.35$ 时 **`0.585`**，优于 `SiLU + 动量` 的 `0.644`，且 $\eta=1.00$ 全程不发散）。
+
+<Exp2StabilityWidget />
+
+## 4. 硬件账单：为什么“折弯”会打断并行扫描
+
+既然把曲面折弯既能扩充容量又能局部寻址，为什么不是所有长文本架构都把每层替换成 `TTT-MLP`？因为 GPU 最怕串行依赖——而非线性恰恰破坏了线性 RNN 赖以为生的代数捷径。
+
+线性递推 $S_t = A_t S_{t-1} + B_t$ 满足**矩阵结合律（Associativity）**。你可以用并行前缀扫描（Parallel Prefix Scan）把相邻两步的转移先合并，把长度为 $T$ 的序列压成仅需 $O(\log T)$ 步深度的二叉树归约，把算力直接塞满 Tensor Core。
+
+一旦在递推里加入非线性 $\sigma(W_{t-1} k_t)$，结合律当场失效。就像折纸时如果第 3 步还没折完，你根本不知道第 4 步的折痕会压在纸面的哪条坐标上。如果严格按每 token 更新一次（`b = 1`），整条训练流水线就会退化成吃不满硬件的细长串行链。
+
+工程上的妥协方案是 Sun et al. (2024) 提出的 **Mini-batch TTT**（论文典型取 $b = 16$）：把序列切成每 $b$ 个 token 一块，在块内**暂时冻结权重 $W_t$**，让块内所有 token 并行算完梯度再攒成高效率的矩阵乘法（GEMM），块尾只做一次权重同步：
+
+$$W_{t+b} = W_t - \eta \sum_{i=1}^{b} \nabla_W \mathcal{L}(W_t; k_{t+i}, v_{t+i})$$
+
+<Exp3MinibatchWidget />
+
+实验 3 把“硬件加速”和“归一化救场”放在同一张表里量化得一清二楚（在 GPU Tensor Core 上这段加速比还会更夸张）：
+
+- **裸 `SwiGLU` 在线落后，加上 `RMSNorm` 立刻反超。** 裸 `SwiGLU` 受限于 $1/d$ 信号坍缩，在线 MSE 很快落到 `0.756 → 0.956`；一旦在内部加入零参数 **`RMSNorm`**，它在 `b=1` 压低至 **`0.4372`**，即便开启论文标准的 **`b = 16`** 并行分块（墙钟提速 **`10.73×`**，`28.57 ms → 2.66 ms`），在线 MSE 仍只有 **`0.6557`**——比逐 token 串行的 `b=1` `TTT-MLP (SiLU)`（`0.7198`）还要准，同时快了一个数量级。
+- **继续拉大到 `b = 64..128`**（加速冲到 `20.6×–35.8×`）：块尾 token 被迫在**陈旧权重**上做预测，误差明显抬升（`SiLU` 升至 `1.032–1.156`，归一化 `SwiGLU` 升至 `0.883–0.935`）。
+
+## 小结与展望
+
+跳出公式，全篇可以收束进同一幅物理图景：KV Cache 原样保留所有标杆（$O(t)$ 空间）；线性注意力靠倾斜一块刚性板去贴合（$O(1)$ 空间，受限于矩阵秩墙）；非线性 TTT 则是用测试时梯度现场折叠一张弹性薄膜——换来低维子空间的高容量与激活门控局部寻址，代价是需要用 Mini-batch 分块去妥协 GPU 并行，并用动量、权重衰减和归一化稳住在线步长。
+
+这也解释了为什么前沿架构正在走向**混合范式**：保留一小段滑动窗口或稀疏 **KV Cache** 负责近期 token 与精确字面量（UUID、变量名、罕见数字）的无损查表，同时把长程语义交给 **TTT / Titans / SwiGLU** 这类可折弯的参数化快权重去持续压缩。
+
+*番外延伸：* 想看这套 `SwiGLU` 记忆模块如何在**不重训主干**的前提下以 ~6.4% 外挂插到冻结预训练 Transformer 上，可继续读 [番外篇：给冻结 Transformer 插上 SwiGLU 记忆卡（MoNe）](/blogs/mone-modular-neural-memory?lang=zh)。
+
+## 参考文献
+
+- Yu Sun et al. (2024). *Learning to (Learn at Test Time): RNNs with Expressive Hidden States*（TTT-Linear / TTT-MLP）。
+- Imanol Schlag, Kazuki Irie, Jürgen Schmidhuber (2021) & Songlin Yang et al. (2024). *Linear Transformers Are Secretly Fast Weight Programmers* / *Parallelizing Linear Transformers with the Delta Rule*（DeltaNet）。
+- Ali Behrouz, Peilin Zhong, Vahab Mirrokni (2025). *Titans: Learning to Memorize at Test Time*（动量 + 自适应权重衰减的神经长时记忆）。
+- Noam Shazeer (2020). *GLU Variants Improve Transformer*（SwiGLU）。

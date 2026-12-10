@@ -1,0 +1,111 @@
+---
+title: "番外篇：给冻结 Transformer 插上 SwiGLU 记忆卡（MoNe）"
+date: 2026-12-10
+summary: "拆解 Qualcomm 的 MoNe（arXiv:2608.17616）：不重训主干，仅外挂 ~6.4% 的 SwiGLU 快权重模块，用负内积 + 通道级 L₂ 球面重归一化把 128K 长文解耦成 O(1) 查询。"
+---
+
+import { MoNeSphereWidget } from "../../components/mone/MoNeSphereWidget";
+import { MoNeTwoPhaseWidget } from "../../components/mone/MoNeTwoPhaseWidget";
+
+*本文为 [参数化记忆与非线性状态压缩](/blogs/ttt-parametric-memory?lang=zh) 的番外篇。文内 128K 大模型指标严格引用 Cho et al. (2026) 原论文报告；机制消融与数值由本机纯 NumPy 脚本按论文精确公式实测生成。*
+
+正篇里聊的 **TTT** 和 **Titans** 都有一个绕不过去的落地门槛：**想在每一层里换上参数化快权重记忆，通常得从头预训练整套大模型主干。**
+
+Qualcomm AI Research 提出的 **MoNe**（*Modular Neural Memory for Efficient Long Context Inference*, Wonguk Cho et al., `arXiv:2608.17616v1`）换了一个更务实的切入口：**能不能原封不动冻结现有的预训练 Transformer，只在每层旁边外挂一张可插拔的 `SwiGLU` 神经记忆卡？**
+
+先说清楚一个常见误区：它并不是“零训练直接冷插”。原模型主干权重完全冻死不动，但外挂的约 **~6.4% 元参数**——包括快权重初值 $W_0^{(l)}$、挂在 $W_q, W_k, W_v$ 上的轻量 LoRA、per-token Softplus 学习率、Sigmoid 动量衰减门控 $\beta_s^{(l)}$，以及每头输出的 RMSNorm——会先在短上下文上<strong>离线元训练（meta-train）</strong>好，部署后这些元参数随之冻结，推理现场只更新卡片内部的快权重。
+
+## 1. 两阶段推理：分段吃进长文，O(1) 常数开销查询
+
+与其把 128K 长度的完整 KV 矩阵一直挂在显存里，MoNe 把长上下文推理明确拆成两步：
+
+- **阶段 1 · 分段测试时阅读（$O(N)$ 计算量，$O(1)$ 峰值显存）。** 把长文切分成不重叠的固定短段 $s_1, \dots, s_S$（如每段 $T = 512$），并在每段内部重置局部 RoPE 位置 $p_j^{\text{local}} = j \bmod T$，让位置编码永远不出原生训练窗口。每层仅利用**本层自己的前向激活**更新局部快权重 $W_s^{(l)}$（不穿透整网深度反向传播），读完这一段就立刻把它的原始 KV 丢掉。
+- **阶段 2 · 记忆增强查询（$O(1)$ 查询复杂度）。** 阅读完成后冻结 $W_S^{(l)}$。当用户问题 $x_j$ 进来时，动态向 SwiGLU 记忆卡提取凝缩向量 $h_j = \text{RMSNorm}(\mathcal{M}(W_q x_j; W_S^{(l)}))$，并直接拼接进原 Transformer 标准注意力的 KV 里：
+
+$$\text{out} = \text{Attention}\!\big(Q,\;[K \parallel W_k h],\;[V \parallel W_v h]\big)$$
+
+<MoNeTwoPhaseWidget />
+
+这两步拆开之后，论文在 **128K 上下文长度**下给出的实测收益非常可观：相比标准全量 KV 上下文学习（ICL），计算量与峰值 GPU 显存**双双节省约 ~80%**；仅靠短序列元训练就能平滑外推至最高 **32×** 窗口，同时在 **RULER**（大海捞针与词提取等长文评测）上稳住检索表现。
+
+## 2. 负内积损失与超球面上的旋转
+
+如果对照正篇的公式，会发现 MoNe 做了一个耐人寻味的改动——它没有用 `TTT-Linear` / `TTT-MLP` 的二次重建误差 $\frac{1}{2}\|W k_t - v_t\|^2$，而是把每一层外挂的 SwiGLU 快权重
+
+$$\mathcal{M}(x; W^{(l)}) = W_{\text{out}}^\top \big(\text{SiLU}(W_{\text{gate}} x) \odot W_{\text{in}} x\big)$$
+
+塞进了**负内积关联记忆损失**里（键先经过 `SiLU` 与 $L_2$ 归一化）：
+
+$$\ell_{s,j}^{(l)}(W^{(l)}) = -\left(v_{s,j}^{(l)}\right)^\top \mathcal{M}\!\left(k_{s,j}^{(l)};\, W^{(l)}\right), \qquad \mathcal{L}_s^{(l)} = \frac{1}{T}\sum_{j=1}^{T} \ell_{s,j}^{(l)}$$
+
+从几何上讲，这步设计藏着一个大坑：**MSE 损失在 $M(k) = v$ 时梯度自动归零，而负内积损失在有限半径内根本没有平衡点！** 只要还有梯度，优化器就会一直沿着 $v$ 的方向把 $W_{\text{out}}, W_{\text{gate}}, W_{\text{in}}$ 越拉越长，三路权重矩阵彼此乘性正反馈，极易径向失控。
+
+MoNe 压住失控的解法，正好和正篇第三幕“SwiGLU + 归一化”的教训严丝合缝：`L₂` 归一化的键 + 每头输出 `RMSNorm` + 每次分段更新后强行做**通道级 $L_2$ 权重重归一化（channel-wise $L_2$ renormalization）**，再配合内容门控的动量衰减 $\beta_s^{(l)} \in (0,1)$。每次更新后把每行权重重新投影回初始超球面半径 $r_0$，写作动作便从“径向无限膨胀”强制收敛成**超球面上的纯粹方向旋转**。
+
+<MoNeSphereWidget />
+
+我们在本地用纯 NumPy 按这套精确公式做了机理验证（$S = 32$ 个分段、$d = 16$、$h = 32$、$T = 16$、$\beta = 0.7$，并在 $s = 2, 14, 28$ 依次埋入早/中/晚三根目标“针”）：
+
+- **步长 $\eta = 2.0$ 时**：如果关闭 $L_2$ 重归一化，原始输出模长 $\|\mathcal{M}(k)\|$ 膨胀到初始值的 `2.93×`（`0.1357 → 0.3979`），三根针平均余弦相似度只有 `0.5233`（相对随机干扰键余量 `0.3275`；早期 $s=2$ 的针滑落到 `0.3444`）。一旦打开**通道级 $L_2$ 重归一化**，所有通道模长严格钉死在 `1.000× r₀`，输出模长稳在 `0.2058`，平均余弦升至 **`0.6421`**（余量 **`0.4525`**，早期针保持在 `0.5058`）。
+- **把步长加大到 $\eta = 3.0$**：未归一化的对照当场脱缰——$W_{\text{out}}$ 模长几乎翻倍（`0.6678 → 1.2671`），原始输出模长暴涨 **`53.7×`**（`0.1357 → 7.2896`），捞针余弦直接塌到 `0.3674`；而开着 $L_2$ 重归一化的模型输出仍稳稳落在 **`0.2440`**，平均余弦保住 **`0.6192`**（余量 `0.4190`）。
+
+## 3. 四条路线放回同一张坐标系
+
+把 MoNe 摆回正篇梳理的演化轴上，各家的取舍一眼就能看清：
+
+<div className="ttt-table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>架构</th>
+        <th>记忆载体</th>
+        <th>测试时更新律</th>
+        <th>主干要求</th>
+        <th>单次查询成本</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>KV Cache</td>
+        <td>原始张量缓存队列</td>
+        <td>无损追加真实 KV</td>
+        <td>即用冻结主干</td>
+        <td>O(N)</td>
+      </tr>
+      <tr>
+        <td>TTT-MLP</td>
+        <td>层内 MLP + Inner LN</td>
+        <td>Mini-batch MSE 梯度下降</td>
+        <td>需从零训练主干</td>
+        <td>O(1)</td>
+      </tr>
+      <tr>
+        <td>Titans</td>
+        <td>深层 SwiGLU / MLP + LN</td>
+        <td>MSE + 动量 + 权重衰减</td>
+        <td>需从零训练主干</td>
+        <td>O(1)（MAC 混合）</td>
+      </tr>
+      <tr>
+        <td>MoNe</td>
+        <td>外挂 SwiGLU 记忆卡 (+6.4%)</td>
+        <td>−vᵀM(k) + L₂ 球面重归一化 + β_s</td>
+        <td>主干冻结（+短程元训练外挂）</td>
+        <td>O(1) + 局部窗口 KV</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+最后留三条工程边界，避免把它看成没有代价的银弹：
+
+- **依然需要短上下文离线元训练。** 冻结的是主干，不是全部——初值 $W_0$、KV LoRA、per-token 步长头和动量门控仍要先在短序列上端到端学出来。
+- **语义压缩无法替代逐字精准复读。** 折叠在 SwiGLU 超球面里的虚拟 KV `[K ∥ W_k h]` 擅长保留长程语义与关联事实，但如果不在近端滑动 KV 窗口内原样保留，一串随机 64 位 ID 依然可能出现有损偏差。
+- **层内局部梯度以跨层协调换取低显存。** 阅读阶段跳过跨层反向传播让它能在单卡甚至端侧稳定吞下长序列，同时也意味着单步更新较难像全局 BPTT 那样做跨多层的深层特征重组。
+
+## 参考文献
+
+- Wonguk Cho et al. (2026). [*MoNe: Modular Neural Memory for Efficient Long Context Inference*](https://arxiv.org/abs/2608.17616)（`arXiv:2608.17616v1`, Qualcomm AI Research）。
+- Yu Sun et al. (2024). *Learning to (Learn at Test Time): RNNs with Expressive Hidden States*（TTT-Linear / TTT-MLP）。
+- Ali Behrouz, Peilin Zhong, Vahab Mirrokni (2025). *Titans: Learning to Memorize at Test Time*。
+- Noam Shazeer (2020). *GLU Variants Improve Transformer*（SwiGLU）。

@@ -1,6 +1,7 @@
 import { MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import katexStylesheet from "katex/dist/katex.min.css?url";
 import stylesheet from "./styles/global.css?url";
 
 const FONTS =
@@ -12,6 +13,7 @@ export const links = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" as const },
   { rel: "stylesheet", href: FONTS },
+  { rel: "stylesheet", href: katexStylesheet },
   { rel: "stylesheet", href: stylesheet },
 ];
 

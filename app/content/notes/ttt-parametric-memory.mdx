@@ -1,0 +1,134 @@
+---
+title: Parametric Memory as Nonlinear State Compression
+date: 2026-12-10
+status: draft
+summary: A geometric look at Test-Time Training — why flat linear states hit a rank wall, and what changes when hidden state becomes a foldable surface.
+---
+
+import { ActivationLifeDrawer } from "../../components/ttt/ActivationLifeDrawer";
+import { AddressingDrawerWidget } from "../../components/ttt/AddressingDrawerWidget";
+import { ConfigShadowingWidget } from "../../components/ttt/ConfigShadowingWidget";
+import { Exp1CapacityChart } from "../../components/ttt/Exp1CapacityChart";
+import { Exp2StabilityWidget } from "../../components/ttt/Exp2StabilityWidget";
+import { Exp3MinibatchWidget } from "../../components/ttt/Exp3MinibatchWidget";
+import { ManifoldFoldWidget } from "../../components/ttt/ManifoldFoldWidget";
+import { RigidPlaneWidget } from "../../components/ttt/RigidPlaneWidget";
+
+Sequence modeling comes down to a single problem: compress a growing prefix $x_{1:t}$ into a state $S_t$ to predict $x_{t+1}$.
+
+Think of the three main designs as ways to take notes during an exam:
+
+- **KV Cache (Transformer):** keep the entire textbook open on the desk. Every lookup is exact, at the price of desk space and memory bandwidth growing linearly as $O(t)$.
+- **Linear attention / SSM:** bring one fixed-size sheet of tracing paper and write every new fact right on top of the old ink. Decoding stays $O(1)$, until crowded lines blur into each other.
+- **Test-Time Training (TTT):** close the book and quiz yourself after every paragraph—when your inner mini-network guesses wrong, run a quick gradient step on its weights so memory lives inside a learned function rather than overwritten ink.
+
+Before we touch the geometry, look at what happens in practice when an agent reads three service config files from the same repository (`auth`, `billing`, `search`) whose keys sit close together in embedding space:
+
+<ConfigShadowingWidget />
+
+Try dragging `search.timeout`: in `TTT-Linear`, turning `search` up to `120s` visibly pulls `billing.timeout` away from `5s`. Now let's turn that failure into an exact spatial picture.
+
+## 1. A linear state is a rigid board
+
+Picture each stored association $(k_i, v_i)$ as a pin of height $v_i$ planted at coordinate $k_i$ on the floor. A linear memory $f(k; W) = Wk$ is a rigid flat board pinned to the origin $(0, 0, 0)$ that has to tilt across all of them at once.
+
+Writing a new token in Test-Time Training (`TTT-Linear`) is one step of online gradient descent on the self-supervised reconstruction loss $\mathcal{L}(W; k_t, v_t) = \frac{1}{2}\|W k_t - v_t\|^2$:
+
+$$W_t = W_{t-1} - \eta (W_{t-1} k_t - v_t) k_t^\top$$
+
+Read closely, this is the exact **Delta Rule** behind DeltaNet and gated linear attention: erase the stale prediction $W_{t-1} k_t$, measure the residual error, and nudge the weights along $k_t^\top$.
+
+<RigidPlaneWidget />
+
+Play with the three presets above and two physical limits become obvious immediately:
+
+- **The rank wall.** With $d$ orthogonal keys (`2 orthogonal`), a rigid plane rests cleanly on every pin (`MSE = 0`). Add a third pin (`+ 3rd pin`), or place two pins along the same semantic ray (`collinear`), and no tilt through the origin can touch all of them—because any flat sheet satisfies $f(-k) = -f(k)$.
+- **Global torque.** Every Delta-Rule write applies a dense rank-1 update across the entire board. Tilting to reach a newly arrived pin wrenches older pins off the surface.
+
+Real token keys are never isotropic; they cluster onto low-dimensional semantic subspaces. As long as the state stays linear, capacity collapses to the rank of that subspace rather than the number of parameters. To pack more memories into the same byte budget, the surface itself has to bend.
+
+## 2. Bending the surface: origami vs. elastic membrane
+
+Replace the single matrix with a two-layer MLP (`TTT-MLP`):
+
+$$f(k; W_1, b_1, W_2) = W_2\,\sigma(W_1 k + b_1)$$
+
+Geometrically, each hidden row $j$ draws a crease line $w_{1,j}^\top k + b_{1,j} = 0$ across the key floor:
+
+- **ReLU** turns the sheet into piecewise-linear **origami**, breaking the slope sharply across each crease so different segments tilt independently.
+- **SiLU** turns it into a smooth **elastic membrane**, bending continuously through crowded keys instead of snapping along hard corners.
+- **SwiGLU** multiplies two projections—$\text{SiLU}(W_g k + b_g) \odot (W_u k + b_u)$—turning one branch into a smooth valve that gates the other into sharper quadratic bends.
+
+<ActivationLifeDrawer />
+
+<ManifoldFoldWidget />
+
+Does this folding actually raise memory capacity in high dimensions, or are we just buying capacity with extra parameters? To keep the comparison honest, we test $d = 16$ keys with an **equal-parameter** MLP against Linear (`h = 8`, 264 params vs. 256), two wider MLPs (`h = 64`, 2112 params), and a **parameter-matched `SwiGLU`** (`h = 42`, 2100 params across three matrices):
+
+<Exp1CapacityChart />
+
+Three empirical realities stand out—one encouraging, one a surprise from multiplicative gating, and one a cold check against hand-waving:
+
+1. **Correlated keys collapse the linear state, and nonlinear folding breaks the wall.** When all keys live inside a 4D subspace, Linear hits an immediate brick wall after $N = 4$ (`MSE 0.059 → 0.758`). Even strictly parameter-matched `TTT-MLP (h=8)` cuts through that ceiling and beats Linear for every $N \ge 8$.
+2. **`SwiGLU` packs far more capacity per byte than plain `SiLU`.** Even after shrinking hidden width from `h = 64` to `h = 42` to keep total parameters identical (~2100p), `TTT-SwiGLU` slashes full-rank recall error at $N = 48$ by more than $11\times$ vs. `SiLU` (`0.037` vs. `0.428`) and beats it across every point in the Rank-4 subspace (`0.334` vs. `0.570` at $N = 20$).
+3. **Nonlinearity is not free under full-rank isotropic keys.** When keys already fill all 16 directions, `h = 8` creates a representational bottleneck narrower than $d = 16$, performing worse than Linear for $N \le 24$ before overtaking it once past $N \ge 32$.
+
+## 3. Locked drawers and rolling marbles: what one write does
+
+Static capacity is only half the story. During inference, tokens arrive in a stream—you rarely get 25 passes to re-fold the whole sheet cleanly. You update $W$ **once** per token, and often want to write an update about `auth` without shaking loose what the model remembers about `billing`.
+
+Write out the first-layer gradient for `TTT-MLP` when error $e_t = \hat{v}_t - v_t$ arrives:
+
+$$\nabla_{W_1} \mathcal{L} = \big((W_2^\top e_t) \odot \sigma'(W_1 k_t + b_1)\big)\,k_t^\top$$
+
+Look at that middle factor $\sigma'(W_1 k_t + b_1)$. In a linear state, $\nabla_W \mathcal{L}$ is a dense rank-1 outer product that hits nearly every entry of $W$. In an MLP, the activation derivative acts like a **latch on a cabinet of drawers**: rows pointing away from $k_t$ see $\sigma'(\cdot) \approx 0$ and stay mechanically locked while only matching rows absorb the write.
+
+<AddressingDrawerWidget />
+
+Notice the nuance revealed by **Exp 2A** in the readout bar above: `ReLU` routes updates to just `28.1%` of rows compared to `87.5%` for Linear, yet a single large un-normalized SGD step in a 2-layer MLP still bumps `old_MSE` (`+0.115`) more than Linear (`+0.026`). Adding **`SwiGLU`**'s multiplicative gate brings the best balance yet: active rows drop from `84.4%` (`SiLU`) down to **`40.6%`**, cutting old-memory interference more than $3\times$ (`+0.234 → +0.065`).
+
+Why does step stability still matter? Think of a long context as a stream full of **one-off noise**—a stack trace, a sarcastic aside, an outlier fact. Test-time SGD is a marble rolling across the loss landscape:
+
+- On **ReLU**'s sharp V-shaped creases, the marble chatters across corners and stalls early (`0.819` best recent-16 MSE in **Exp 2B**).
+- On **SiLU**'s smooth valley, small steps glide much deeper (`0.575`), but push $\eta$ to `1.00` and a bare SGD marble flies straight out of the bowl (`diverged`).
+- Give the marble **mass (momentum)** so a single noisy aside cannot yank it off course, plus a gentle **restoring decay** toward zero—the update law formalized in **Titans** ($M_t = (1 - \alpha_t) M_{t-1} + S_t$)—and it absorbs shocks cleanly across the sweep (`0.742` at $\eta = 1.00$).
+
+Look closely at what happens to **`SwiGLU`** here—it resolves an important puzzle. In Exp 1 (`25` passes), `SwiGLU` beat plain `SiLU` by `11×`; yet on a single online pass (**Exp 2B**), **bare `SwiGLU`** barely moves (`1.000 → 0.926`). Why? Because multiplying two projections $g \odot u$ shrinks cold-start activation variance by $1/d$, starving single-step SGD of gradient signal; scaling initial weights up without normalization triggers cubic overshoot.
+
+That is precisely why both **Sun et al. (2024)** ($f_W(x) = x + \text{LN}(W_2\,\text{GELU}(W_1 x))$) and **Titans** ($f_W(x) = x + \text{LN}(W_3(\text{SiLU}(W_1 x) \odot W_2 x))$) wrap their fast-weight MLPs with **normalization and residuals**. Adding zero-parameter **inner `RMSNorm`** on `SwiGLU`'s hidden product (`SwiGLU + RMSNorm`) immediately restores unit scale—turning it from stalled (`0.971`) into the best curve in **Exp 2B** (`0.585` at $\eta = 0.35$, beating `SiLU + Mom`'s `0.644` with zero divergence at $\eta = 1.00$).
+
+<Exp2StabilityWidget />
+
+## 4. The hardware bill: why bending breaks parallelism
+
+If folding the surface wins on capacity and routing, why don't all sequence models run `TTT-MLP` at every layer? Because GPUs hate sequential dependencies—and nonlinearity breaks the algebraic shortcut that makes linear RNNs fast.
+
+A linear recurrence $S_t = A_t S_{t-1} + B_t$ is **associative**. You can pair adjacent transitions in parallel, cut a sequence of length $T$ down to depth $O(\log T)$ via a parallel prefix scan, and feed matrix multiplications directly into Tensor Cores.
+
+Drop a nonlinear $\sigma(W_{t-1} k_t)$ in the middle, and associativity vanishes. You cannot compute where fold $4$ sits until fold $3$ has actually bent the sheet. Running exact token-by-token updates (`b = 1`) turns training into a thin serial chain starved for GPU utilization.
+
+The engineering compromise introduced in Sun et al. (2024) is **Mini-batch TTT** (typically $b = 16$): slice the stream into chunks of $b$ tokens, freeze $W_t$ across all $b$ tokens so their gradients batch into high-throughput GEMMs, and commit one summed step at the end of the chunk:
+
+$$W_{t+b} = W_t - \eta \sum_{i=1}^{b} \nabla_W \mathcal{L}(W_t; k_{t+i}, v_{t+i})$$
+
+<Exp3MinibatchWidget />
+
+Experiment 3 makes both the hardware curve and the normalization lesson unmistakable on CPU NumPy (the speedup gap on GPU Tensor Cores is even wider):
+
+- **Bare `SwiGLU` stalls online (`0.756 → 0.956`), while `SwiGLU + RMSNorm` sweeps the field.** With zero-parameter inner `RMSNorm` restoring signal scale, `SwiGLU` reaches **`0.4372`** at `b = 1`, and at the paper's mini-batch sweet spot **`b = 16`** hits **`10.73×` speedup** (`28.57 ms → 2.66 ms`) with **`MSE = 0.6557`**—more accurate than fully serial `b = 1` `TTT-MLP (SiLU)` (`0.7198`) while running an order of magnitude faster (`9.83×` for `SiLU` at `b = 16`, `0.7745` MSE).
+- **Push past `b = 64..128`** (`20.6×–35.8×` faster) and tokens late in a chunk query **stale weights** before recent facts are ever written, pushing `SiLU` MSE up to `1.032–1.156` (`0.883–0.935` for normalized `SwiGLU`).
+
+## Where this leaves us
+
+Stepping back from the equations, the entire arc collapses into one physical picture: a KV Cache stores untouched pins (`O(t)` space); linear attention tilts a rigid board (`O(1)` space, limited by rank); nonlinear TTT folds an elastic sheet via test-time gradient steps—unlocking subspace capacity and local gradient addressing at the price of chunked mini-batches and careful optimization dynamics (momentum, weight decay, normalization).
+
+That is also why the frontier has converged toward **hybrids**: keep a small sliding or sparse **KV Cache** for exact verbatim recall of recent tokens and exact strings (UUIDs, variable names, rare numbers), and pair it with a nonlinear **fast-weight memory** (`TTT` / `Titans` / `SwiGLU` states) that compresses long-horizon semantics into a folded surface.
+
+*Bonus episode:* see how **MoNe** (`arXiv:2608.17616`) plugs a ~6.4% SwiGLU fast-weight card onto a **frozen pretrained Transformer** without retraining the backbone in [Plugging SwiGLU Memory into a Frozen Transformer](/blogs/mone-modular-neural-memory).
+
+## References
+
+- Yu Sun et al. (2024). *Learning to (Learn at Test Time): RNNs with Expressive Hidden States* (TTT-Linear / TTT-MLP).
+- Imanol Schlag, Kazuki Irie, Jürgen Schmidhuber (2021) & Songlin Yang et al. (2024). *Linear Transformers Are Secretly Fast Weight Programmers* / *Parallelizing Linear Transformers with the Delta Rule* (DeltaNet).
+- Ali Behrouz, Peilin Zhong, Vahab Mirrokni (2025). *Titans: Learning to Memorize at Test Time* (Momentum + adaptive weight decay in neural long-term memory).
+- Noam Shazeer (2020). *GLU Variants Improve Transformer* (SwiGLU).

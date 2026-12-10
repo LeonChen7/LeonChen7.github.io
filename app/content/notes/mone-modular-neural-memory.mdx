@@ -1,0 +1,112 @@
+---
+title: "Bonus: Plugging SwiGLU Memory into a Frozen Transformer (MoNe)"
+date: 2026-12-10
+parent: ttt-parametric-memory
+summary: "How MoNe (arXiv:2608.17616) turns test-time training into a ~6.4% plug-in card — swapping MSE for negative inner product on a hypersphere, and decoupling 128K context into O(1) query cost."
+---
+
+import { MoNeSphereWidget } from "../../components/mone/MoNeSphereWidget";
+import { MoNeTwoPhaseWidget } from "../../components/mone/MoNeTwoPhaseWidget";
+
+*Bonus episode to [Parametric Memory as Nonlinear State Compression](/blogs/ttt-parametric-memory). No pretrained LLM checkpoints are re-run here: all 128K LLM metrics come directly from Cho et al. (2026), while the stability mechanism check is measured in pure NumPy on our local CPU.*
+
+Classic **TTT** and **Titans** carry a steep engineering tax: if you want a neural fast-weight memory inside every layer, you normally pretrain a new backbone from scratch.
+
+**MoNe** (*Modular Neural Memory for Efficient Long Context Inference*, Wonguk Cho et al., Qualcomm AI Research, `arXiv:2608.17616v1`) asks a much more practical question: **can we freeze an existing pretrained Transformer untouched and plug a lightweight `SwiGLU` memory card onto the side?**
+
+The trick is not "zero training." The backbone weights stay completely frozen, while a thin shell of **~6.4% meta-parameters**—initial fast weights $W_0^{(l)}$, lightweight LoRA adapters on $W_q, W_k, W_v$, per-token softplus learning rates, sigmoid momentum-decay gates $\beta_s^{(l)}$, and per-head output RMSNorm—is meta-trained offline on short sequences and then frozen at deployment. Once deployed, test-time adaptation happens strictly inside those small fast-weight cards.
+
+## 1. Two phases: read in segments, query in O(1)
+
+Instead of holding a 128K KV cache across every layer, MoNe decouples **reading context** from **answering questions**:
+
+- **Phase 1 — Test-time reading ($O(N)$ compute, $O(1)$ peak memory).** Split the long context into non-overlapping chunks $s_1, \dots, s_S$ of fixed length $T$ (e.g., $T = 512$). Reset RoPE positions inside every chunk via $p_j^{\text{local}} = j \bmod T$ so indices never leave the native training window. Each decoder layer $l$ compresses chunk $s$ into its local fast weights $W_s^{(l)}$ using only **that layer's own activations** (zero backprop through network depth), then immediately discards the chunk's raw KV pairs.
+- **Phase 2 — Memory-augmented inference ($O(1)$ query cost).** Once reading finishes, freeze $W_S^{(l)}$. A user query $x_j$ retrieves compact memory vectors $h_j = \text{RMSNorm}(\mathcal{M}(W_q x_j; W_S^{(l)}))$ on the fly and appends them directly alongside any local KV window:
+
+$$\text{out} = \text{Attention}\!\big(Q,\;[K \parallel W_k h],\;[V \parallel W_v h]\big)$$
+
+<MoNeTwoPhaseWidget />
+
+Look at what that separation buys in Cho et al. (2026): at **128K context length**, MoNe cuts both inference FLOPs and peak GPU memory by **roughly ~80%** compared with standard full-KV in-context learning, extrapolating up to **32×** beyond the short window used during meta-training while holding strong retrieval on **RULER** (needle-in-a-haystack and word extraction).
+
+## 2. Negative inner product and rotation on a hypersphere
+
+Notice that MoNe does **not** use the quadratic MSE loss $\frac{1}{2}\|W k_t - v_t\|^2$ from `TTT-Linear` and `TTT-MLP`. At each layer $l$, its SwiGLU fast-weight module
+
+$$\mathcal{M}(x; W^{(l)}) = W_{\text{out}}^\top \big(\text{SiLU}(W_{\text{gate}} x) \odot W_{\text{in}} x\big)$$
+
+is updated by minimizing the **negative inner product associative loss** over normalized keys $k_{s,j}^{(l)}$ and target values $v_{s,j}^{(l)}$:
+
+$$\ell_{s,j}^{(l)}(W^{(l)}) = -\left(v_{s,j}^{(l)}\right)^\top \mathcal{M}\!\left(k_{s,j}^{(l)};\, W^{(l)}\right), \qquad \mathcal{L}_s^{(l)} = \frac{1}{T}\sum_{j=1}^{T} \ell_{s,j}^{(l)}$$
+
+Here lies a sharp geometric catch. MSE stops pulling once $M(k) = v$. Negative inner product has **no zero-gradient equilibrium at finite radius**: every step tries to stretch $\|W_{\text{out}}\|$, $\|W_{\text{gate}}\|$, and $\|W_{\text{in}}\|$ along $v$, triggering multiplicative positive-feedback blow-up across the three matrices.
+
+MoNe keeps updates bounded with three ingredients that mirror our Act 3 normalization lesson: `L₂`-normalized keys after `SiLU`, per-head `RMSNorm` on outputs, and **channel-wise $L_2$ weight renormalization** after every segment update (plus content-gated momentum decay $\beta_s^{(l)} \in (0,1)$). Re-projecting each weight row back onto its sphere radius $r_0$ turns radial explosion into **pure directional rotation on a hypersphere**.
+
+<MoNeSphereWidget />
+
+We verified this exact Phase-1 equation in pure NumPy across $S = 32$ sequential locally-correlated segments ($d = 16$, $h = 32$, $T = 16$, $\beta = 0.7$, with early/mid/late target needles at $s = 2, 14, 28$):
+
+- **At step size $\eta = 2.0$**, unconstrained negative-inner-product updates let raw output norm $\|\mathcal{M}(k)\|$ swell `2.93×` (`0.1357 → 0.3979`) and pull mean needle alignment down to `0.5233` (margin over random distractors `0.3275`; early needle `s=2` drops to `0.3444`). Turning **channel-wise $L_2$ renorm ON** pins every channel norm strictly at `1.000× r₀`, keeps $\|\mathcal{M}(k)\|$ controlled at `0.2058`, and lifts mean needle cosine to **`0.6421`** (margin **`0.4525`**, early needle `0.5058`).
+- **Push to $\eta = 3.0$** and unconstrained updates snap cleanly: `W_out` nearly doubles (`0.6678 → 1.2671`), raw $\|\mathcal{M}(k)\|$ explodes **`53.7×`** (`0.1357 → 7.2896`), and recall collapses to `0.3674`. With $L_2$ renormalization on, $\|\mathcal{M}(k)\|$ stays calm at **`0.2440`** and alignment holds at **`0.6192`** (margin `0.4190`).
+
+## 3. One map: KV Cache, TTT, Titans, and MoNe
+
+Putting MoNe beside the three designs from the main essay makes the evolutionary trade-offs clear:
+
+<div className="ttt-table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Architecture</th>
+        <th>Memory state</th>
+        <th>Test-time rule</th>
+        <th>Backbone</th>
+        <th>Query cost</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>KV Cache</td>
+        <td>Untouched tensor buffer</td>
+        <td>Append exact keys &amp; values</td>
+        <td>Pretrained frozen</td>
+        <td>O(N)</td>
+      </tr>
+      <tr>
+        <td>TTT-MLP</td>
+        <td>Per-layer MLP + Inner LN</td>
+        <td>Mini-batch MSE descent</td>
+        <td>Trained from scratch</td>
+        <td>O(1)</td>
+      </tr>
+      <tr>
+        <td>Titans</td>
+        <td>Deep MLP / SwiGLU + LN</td>
+        <td>MSE + momentum + weight decay</td>
+        <td>Trained from scratch</td>
+        <td>O(1) (MAC hybrid)</td>
+      </tr>
+      <tr>
+        <td>MoNe</td>
+        <td>Plug-in SwiGLU card (+6.4%)</td>
+        <td>−vᵀM(k) + L₂ sphere renorm + β_s</td>
+        <td>Frozen (+meta shell)</td>
+        <td>O(1) + local KV</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+Three grounded boundaries to keep in mind before treating plug-in neural memory as free lunch:
+
+- **Offline meta-training is still required.** MoNe freezes the base model, not the whole stack—initial weights $W_0$, KV LoRA adapters, learning-rate heads, and momentum gates still have to be trained on short sequences before deployment.
+- **Lossy compression still applies.** Folded SwiGLU weights excel at semantic recall and associative queries (`[K ∥ W_k h]`), not reciting an exact random 64-character token stream absent from the live local KV window.
+- **Layer-localized steps trade depth for speed.** Skipping cross-layer backpropagation during Phase 1 keeps streaming fast and constant-memory, while capping how deeply early layers can coordinate multi-hop updates across segments.
+
+## References
+
+- Wonguk Cho et al. (2026). [*MoNe: Modular Neural Memory for Efficient Long Context Inference*](https://arxiv.org/abs/2608.17616) (`arXiv:2608.17616v1`, Qualcomm AI Research).
+- Yu Sun et al. (2024). *Learning to (Learn at Test Time): RNNs with Expressive Hidden States* (TTT-Linear / TTT-MLP).
+- Ali Behrouz, Peilin Zhong, Vahab Mirrokni (2025). *Titans: Learning to Memorize at Test Time*.
+- Noam Shazeer (2020). *GLU Variants Improve Transformer* (SwiGLU).

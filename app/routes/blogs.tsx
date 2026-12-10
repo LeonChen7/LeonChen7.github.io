@@ -24,10 +24,27 @@ export default function Blogs() {
             {notes.map((note) => (
               <Entry
                 key={note.slug}
-                title={<Link to={`/blogs/${note.slug}`}>{note.title}</Link>}
+                title={
+                  <span className="blog-title">
+                    <Link to={`/blogs/${note.slug}`}>{note.title}</Link>
+                    {note.status && <span className="project__status">{note.status}</span>}
+                  </span>
+                }
                 meta={formatDate(note.date)}
               >
                 {note.summary}
+                {note.children.length > 0 && (
+                  <div className="blog-sublist">
+                    {note.children.map((child) => (
+                      <div key={child.slug} className="blog-subentry">
+                        <span className="muted" aria-hidden="true">
+                          ↳
+                        </span>
+                        <Link to={`/blogs/${child.slug}`}>{child.title}</Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </Entry>
             ))}
           </div>

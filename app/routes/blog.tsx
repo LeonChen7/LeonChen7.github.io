@@ -1,8 +1,9 @@
 import { Link, useParams } from "react-router";
 import { Page } from "../components/Page";
 import profile from "../content/profile.json";
+import { BlogLangProvider, useBlogLang } from "../lib/blogLang";
 import { formatDate } from "../lib/format";
-import { findNote } from "../lib/notes";
+import { findNote, type Note } from "../lib/notes";
 import NotFound from "./not-found";
 
 export const meta = ({ params }: { params: { slug?: string } }) => {
@@ -13,25 +14,64 @@ export const meta = ({ params }: { params: { slug?: string } }) => {
   ];
 };
 
+function BlogPostContent({ note }: { note: Note }) {
+  const { lang, setLang } = useBlogLang();
+  const activeLang = lang === "zh" && note.zh ? "zh" : "en";
+  const title = activeLang === "zh" && note.zh ? note.zh.title : note.title;
+  const Body = activeLang === "zh" && note.zh ? note.zh.Body : note.Body;
+
+  return (
+    <article className="post" lang={activeLang === "zh" ? "zh-Hans" : "en"}>
+      <div className="post__top">
+        <Link to="/blogs" className="post__back">
+          ← blogs
+        </Link>
+        {note.zh && (
+          <div className="post__lang" role="group" aria-label="Language">
+            <button
+              type="button"
+              className={activeLang === "en" ? "post__lang-btn is-active" : "post__lang-btn"}
+              aria-pressed={activeLang === "en"}
+              onClick={() => setLang("en")}
+            >
+              EN
+            </button>
+            <span className="muted">/</span>
+            <button
+              type="button"
+              className={activeLang === "zh" ? "post__lang-btn is-active" : "post__lang-btn"}
+              aria-pressed={activeLang === "zh"}
+              onClick={() => setLang("zh")}
+            >
+              中文
+            </button>
+          </div>
+        )}
+      </div>
+      <header>
+        <h1>{title}</h1>
+        <div className="post__meta">
+          <time dateTime={note.date} className="muted">
+            {formatDate(note.date)}
+          </time>
+          {note.status && <span className="project__status">{note.status}</span>}
+        </div>
+      </header>
+      <div className="prose">
+        <Body />
+      </div>
+    </article>
+  );
+}
+
 export default function BlogPost() {
   const note = findNote(useParams().slug);
   if (!note) return <NotFound />;
   return (
     <Page>
-      <article className="post">
-        <Link to="/blogs" className="post__back">
-          ← blogs
-        </Link>
-        <header>
-          <h1>{note.title}</h1>
-          <time dateTime={note.date} className="muted">
-            {formatDate(note.date)}
-          </time>
-        </header>
-        <div className="prose">
-          <note.Body />
-        </div>
-      </article>
+      <BlogLangProvider>
+        <BlogPostContent note={note} />
+      </BlogLangProvider>
     </Page>
   );
 }
