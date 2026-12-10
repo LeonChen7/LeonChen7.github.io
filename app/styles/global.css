@@ -150,13 +150,19 @@ strong {
 /* Title on the left, a date or year on the right, detail below in grey. */
 .entry__line {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 24px;
+  gap: 2px 16px;
+}
+
+.entry__title {
+  min-width: 0;
 }
 
 .entry__meta {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -168,6 +174,8 @@ strong {
 /* A tool's install command, one line of terminal. */
 .tool__install {
   display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
   margin-top: 6px;
   padding: 2px 8px;
   border-radius: 4px;
@@ -467,7 +475,20 @@ strong {
 .project__title {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.project__title a {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  #projects .entry__meta {
+    flex-basis: 100%;
+    font-size: 14px;
+    line-height: 22px;
+  }
 }
 
 .project__status {
