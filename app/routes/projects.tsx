@@ -6,10 +6,15 @@ import { ProjectPreview, type PreviewId } from "../components/ProjectPreview";
 import { Section } from "../components/Section";
 import profile from "../content/profile.json";
 import projects from "../content/projects.json";
+import tools from "../content/tools.json";
 
 export const meta = () => [{ title: `projects · ${profile.name}` }];
 
-/** app/content/projects.json: { name, href, status?, meta (e.g. the language), description, preview? }. */
+/**
+ * Two lists on one page: projects (app/content/projects.json:
+ * { name, href, status?, meta, description, preview? }) and the tools beside
+ * them (app/content/tools.json: { name, href, meta, description, install? }).
+ */
 export default function Projects() {
   const [openName, setOpenName] = useState<string | null>(null);
 
@@ -73,6 +78,18 @@ export default function Projects() {
           })}
         </div>
       </Section>
+      {tools.length > 0 && (
+        <Section id="tools" title="Tools" motion="fadeUp">
+          <div className="stack-y">
+            {tools.map((t) => (
+              <Entry key={t.name} title={<a href={t.href}>{t.name}</a>} meta={t.meta}>
+                <p>{t.description}</p>
+                {t.install && <code className="tool__install">$ {t.install}</code>}
+              </Entry>
+            ))}
+          </div>
+        </Section>
+      )}
     </Page>
   );
 }

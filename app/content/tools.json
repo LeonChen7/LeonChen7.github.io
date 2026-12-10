@@ -1,0 +1,9 @@
+[
+  {
+    "name": "video4repo",
+    "href": "https://github.com/LeonChen7/video4repo",
+    "meta": "agent skill · CLI",
+    "description": "turns any repo into a 45-second interactive film, with every number on screen taken from the repo itself",
+    "install": "npm i -g video4repo"
+  }
+]

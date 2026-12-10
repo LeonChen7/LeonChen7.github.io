@@ -165,6 +165,18 @@ strong {
   color: var(--muted);
 }
 
+/* A tool's install command, one line of terminal. */
+.tool__install {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
 .links {
   display: flex;
   flex-wrap: wrap;
@@ -380,23 +392,6 @@ strong {
 
 .stack__meta {
   color: var(--muted);
-}
-
-/* ---------- background ---------- */
-
-/* The ASCII ocean (SharkBackground.tsx) is drawn light-on-black, so it is
-   inverted to dark-on-white and faded right back behind the text. */
-.ocean {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  display: block;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-  font-family: var(--mono);
-  filter: invert(1) grayscale(1);
-  opacity: var(--ocean-opacity, 0.14);
 }
 
 /* ---------- blog post ---------- */

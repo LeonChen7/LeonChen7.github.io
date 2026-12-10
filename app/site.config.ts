@@ -24,8 +24,6 @@ export const siteConfig = {
   ],
   /** Sections with no content stay hidden. */
   showEmptyModules: false,
-  /** ASCII sharks swimming behind the page; `opacity` sets how faint they are. */
-  background: { sharks: false, opacity: 0.12 },
   modules: [
     { id: "about", motion: "fadeUp" },
     { id: "experience", motion: "fadeUp" },

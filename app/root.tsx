@@ -1,8 +1,6 @@
 import { MotionConfig } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
-import { SharkBackground } from "./components/SharkBackground";
-import { siteConfig } from "./site.config";
 import stylesheet from "./styles/global.css?url";
 
 const FONTS =
@@ -23,7 +21,7 @@ const NO_JS = "[data-reveal]{opacity:1!important;transform:none!important;clip-p
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" style={{ "--ocean-opacity": siteConfig.background.opacity } as CSSProperties}>
+    <html lang="en">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -47,7 +45,6 @@ export default function App() {
   // fades only, no movement.
   return (
     <MotionConfig reducedMotion="user">
-      {siteConfig.background.sharks && <SharkBackground />}
       <Outlet />
     </MotionConfig>
   );
