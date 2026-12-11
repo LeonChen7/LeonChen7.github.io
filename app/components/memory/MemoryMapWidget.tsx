@@ -74,12 +74,12 @@ const METHODS: Method[] = [
   },
   {
     id: "steer",
-    name: "ours",
+    name: "my try",
     stages: ["logits"],
     when: "between",
     bounded: true,
-    en: "Ours — the backbone is frozen; a small side model adds a tilt of at most r to the logits, updated after each task.",
-    zh: "我们的想法——骨干冻结；一个外挂小模型给 logits 加上不超过 r 的倾斜，每做完一题更新一次。",
+    en: "My try — the backbone is frozen; a small side model adds a tilt of at most r to the logits, updated after each task.",
+    zh: "我的尝试——骨干冻结；一个外挂小模型给 logits 加上不超过 r 的倾斜，每做完一题更新一次。",
   },
 ];
 
@@ -132,7 +132,7 @@ export function MemoryMapWidget() {
   const t = COPY[lang];
   const [pick, setPick] = useState("steer");
   const sel = METHODS.find((m) => m.id === pick)!;
-  const label = (m: Method) => (lang === "zh" && m.id === "steer" ? "我们的" : m.name);
+  const label = (m: Method) => (lang === "zh" && m.id === "steer" ? "我的尝试" : m.name);
 
   // Dots that share a cell sit side by side.
   const cellOf = (m: Method) => `${STAGES.indexOf(m.stages[m.stages.length - 1])}-${WHENS.indexOf(m.when)}`;

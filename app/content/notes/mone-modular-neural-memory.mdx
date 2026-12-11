@@ -8,11 +8,11 @@ summary: "How MoNe (arXiv:2608.17616) turns test-time training into a ~6.4% plug
 import { MoNeSphereWidget } from "../../components/mone/MoNeSphereWidget";
 import { MoNeTwoPhaseWidget } from "../../components/mone/MoNeTwoPhaseWidget";
 
-*Bonus episode to [Parametric Memory as Nonlinear State Compression](/blogs/ttt-parametric-memory). No pretrained LLM checkpoints are re-run here: all 128K LLM metrics come directly from Cho et al. (2026), while the stability mechanism check is measured in pure NumPy on our local CPU.*
+*Bonus episode to [Parametric Memory as Nonlinear State Compression](/blogs/ttt-parametric-memory). No pretrained LLM checkpoints are re-run here: all 128K LLM metrics come directly from Cho et al. (2026), while the stability mechanism check is measured in pure NumPy on my laptop CPU.*
 
 Classic **TTT** and **Titans** carry a steep engineering tax: if you want a neural fast-weight memory inside every layer, you normally pretrain a new backbone from scratch.
 
-**MoNe** (*Modular Neural Memory for Efficient Long Context Inference*, Wonguk Cho et al., Qualcomm AI Research, `arXiv:2608.17616v1`) asks a much more practical question: **can we freeze an existing pretrained Transformer untouched and plug a lightweight `SwiGLU` memory card onto the side?**
+**MoNe** (*Modular Neural Memory for Efficient Long Context Inference*, Wonguk Cho et al., Qualcomm AI Research, `arXiv:2608.17616v1`) asks a much more practical question: **can you freeze an existing pretrained Transformer untouched and plug a lightweight `SwiGLU` memory card onto the side?**
 
 The trick is not "zero training." The backbone weights stay completely frozen, while a thin shell of **~6.4% meta-parameters**—initial fast weights $W_0^{(l)}$, lightweight LoRA adapters on $W_q, W_k, W_v$, per-token softplus learning rates, sigmoid momentum-decay gates $\beta_s^{(l)}$, and per-head output RMSNorm—is meta-trained offline on short sequences and then frozen at deployment. Once deployed, test-time adaptation happens strictly inside those small fast-weight cards.
 
@@ -41,11 +41,11 @@ $$\ell_{s,j}^{(l)}(W^{(l)}) = -\left(v_{s,j}^{(l)}\right)^\top \mathcal{M}\!\lef
 
 Here lies a sharp geometric catch. MSE stops pulling once $M(k) = v$. Negative inner product has **no zero-gradient equilibrium at finite radius**: every step tries to stretch $\|W_{\text{out}}\|$, $\|W_{\text{gate}}\|$, and $\|W_{\text{in}}\|$ along $v$, triggering multiplicative positive-feedback blow-up across the three matrices.
 
-MoNe keeps updates bounded with three ingredients that mirror our Act 3 normalization lesson: `L₂`-normalized keys after `SiLU`, per-head `RMSNorm` on outputs, and **channel-wise $L_2$ weight renormalization** after every segment update (plus content-gated momentum decay $\beta_s^{(l)} \in (0,1)$). Re-projecting each weight row back onto its sphere radius $r_0$ turns radial explosion into **pure directional rotation on a hypersphere**.
+MoNe keeps updates bounded with three ingredients that mirror the Act 3 normalization lesson from the main post: `L₂`-normalized keys after `SiLU`, per-head `RMSNorm` on outputs, and **channel-wise $L_2$ weight renormalization** after every segment update (plus content-gated momentum decay $\beta_s^{(l)} \in (0,1)$). Re-projecting each weight row back onto its sphere radius $r_0$ turns radial explosion into **pure directional rotation on a hypersphere**.
 
 <MoNeSphereWidget />
 
-We verified this exact Phase-1 equation in pure NumPy across $S = 32$ sequential locally-correlated segments ($d = 16$, $h = 32$, $T = 16$, $\beta = 0.7$, with early/mid/late target needles at $s = 2, 14, 28$):
+I checked this exact Phase-1 equation in pure NumPy across $S = 32$ sequential locally-correlated segments ($d = 16$, $h = 32$, $T = 16$, $\beta = 0.7$, with early/mid/late target needles at $s = 2, 14, 28$):
 
 - **At step size $\eta = 2.0$**, unconstrained negative-inner-product updates let raw output norm $\|\mathcal{M}(k)\|$ swell `2.93×` (`0.1357 → 0.3979`) and pull mean needle alignment down to `0.5233` (margin over random distractors `0.3275`; early needle `s=2` drops to `0.3444`). Turning **channel-wise $L_2$ renorm ON** pins every channel norm strictly at `1.000× r₀`, keeps $\|\mathcal{M}(k)\|$ controlled at `0.2058`, and lifts mean needle cosine to **`0.6421`** (margin **`0.4525`**, early needle `0.5058`).
 - **Push to $\eta = 3.0$** and unconstrained updates snap cleanly: `W_out` nearly doubles (`0.6678 → 1.2671`), raw $\|\mathcal{M}(k)\|$ explodes **`53.7×`** (`0.1357 → 7.2896`), and recall collapses to `0.3674`. With $L_2$ renormalization on, $\|\mathcal{M}(k)\|$ stays calm at **`0.2440`** and alignment holds at **`0.6192`** (margin `0.4190`).

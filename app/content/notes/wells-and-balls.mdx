@@ -41,7 +41,7 @@ The last column is the yardstick of the ideal case: a perfectly accurate predict
 
 ## Where to push
 
-It helps to place the work first. The map below puts six systems, plus a preliminary idea of ours, on two axes: where on the way from prompt to next token a write lands, and when it is written.
+Let me lay the work out first. The map below puts six systems, plus a rough idea of mine, on two axes: where on the way from prompt to next token a write lands, and when it is written.
 
 <MemoryMapWidget />
 
@@ -299,7 +299,7 @@ COVE already splits experience between channels; the difference here is what dec
 
 Put the hands side by side once more. Retrieval shifts the whole floor at once: it can create wells the backbone never had, at the cost of moving wells everywhere. Writes into weights or a memory state re-sculpt the clay: they can dig as deep as needed and drag along every state that shares features. A bounded hand on the logits presses only on wells that already exist and never by more than $r$, which keeps each token safe but not each trajectory, because a long response is a track of knife-edges.
 
-None of these hands, ours included, reaches the yardstick of Figure 0. If there is a hybrid worth trying, my guess is that it would not run text and weights side by side at inference, but split experience **at write time**, by the gap of each correction, and let each channel do only what it is good at. That is a guess about how to get closer, not a result. A week is enough to see the shape of it, not to settle it, and three questions decide whether it holds:
+None of these hands, mine included, reaches the yardstick of Figure 0. If there is a hybrid worth trying, my guess is that it would not run text and weights side by side at inference, but split experience **at write time**, by the gap of each correction, and let each channel do only what it is good at. That is a guess about how to get closer, not a result. A week is enough to see the shape of it, not to settle it, and three questions decide whether it holds:
 
 - **Does the gap carry over?** The sieve assumes that $\Delta$ where a lesson was learned predicts its reach at later, similar states. I have not tested that.
 - **Can the agent judge itself?** Every failure above traces back to a misjudged lesson. Outcome labels catch some; nothing I tried catches error-suppressing "fixes".

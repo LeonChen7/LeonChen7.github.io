@@ -121,7 +121,7 @@ const COPY: Record<
     footNorm: "2D toy ‖w‖:",
     footData: "NumPy SwiGLU (η=2.0, s=32): cos 0.642 (ON) vs 0.523 (OFF); at η=3.0, raw ‖M(k)‖ hits 7.29 (OFF) vs 0.244 (ON)",
     caption:
-      "Left: under ℓ = -vᵀw, gradients have no zero-residual equilibrium. Without L₂ renormalization (OFF), weights march radially outward; channel-wise L₂ renormalization (ON) projects every update back onto the sphere so writes only rotate directions. Right: exact measurements from our d=16, h=32 NumPy SwiGLU verification.",
+      "Left: under ℓ = -vᵀw, gradients have no zero-residual equilibrium. Without L₂ renormalization (OFF), weights march radially outward; channel-wise L₂ renormalization (ON) projects every update back onto the sphere so writes only rotate directions. Right: exact measurements from my d=16, h=32 NumPy SwiGLU check.",
   },
   zh: {
     figTitle: "图 2 · 负内积与超球面上的旋转",

@@ -22,11 +22,11 @@ Think of the three main designs as ways to take notes during an exam:
 - **Linear attention / SSM:** bring one fixed-size sheet of tracing paper and write every new fact right on top of the old ink. Decoding stays $O(1)$, until crowded lines blur into each other.
 - **Test-Time Training (TTT):** close the book and quiz yourself after every paragraph—when your inner mini-network guesses wrong, run a quick gradient step on its weights so memory lives inside a learned function rather than overwritten ink.
 
-Before we touch the geometry, look at what happens in practice when an agent reads three service config files from the same repository (`auth`, `billing`, `search`) whose keys sit close together in embedding space:
+Before getting to the geometry, look at what happens in practice when an agent reads three service config files from the same repository (`auth`, `billing`, `search`) whose keys sit close together in embedding space:
 
 <ConfigShadowingWidget />
 
-Try dragging `search.timeout`: in `TTT-Linear`, turning `search` up to `120s` visibly pulls `billing.timeout` away from `5s`. Now let's turn that failure into an exact spatial picture.
+Try dragging `search.timeout`: in `TTT-Linear`, turning `search` up to `120s` visibly pulls `billing.timeout` away from `5s`. Here's that failure turned into a spatial picture.
 
 ## 1. A linear state is a rigid board
 
@@ -63,7 +63,7 @@ Geometrically, each hidden row $j$ draws a crease line $w_{1,j}^\top k + b_{1,j}
 
 <ManifoldFoldWidget />
 
-Does this folding actually raise memory capacity in high dimensions, or are we just buying capacity with extra parameters? To keep the comparison honest, we test $d = 16$ keys with an **equal-parameter** MLP against Linear (`h = 8`, 264 params vs. 256), two wider MLPs (`h = 64`, 2112 params), and a **parameter-matched `SwiGLU`** (`h = 42`, 2100 params across three matrices):
+Does this folding actually raise memory capacity in high dimensions, or is it just extra parameters doing the work? To keep it honest, I tested $d = 16$ keys with an **equal-parameter** MLP against Linear (`h = 8`, 264 params vs. 256), two wider MLPs (`h = 64`, 2112 params), and a **parameter-matched `SwiGLU`** (`h = 42`, 2100 params across three matrices):
 
 <Exp1CapacityChart />
 
@@ -118,7 +118,7 @@ Experiment 3 makes both the hardware curve and the normalization lesson unmistak
 - **Bare `SwiGLU` stalls online (`0.756 → 0.956`), while `SwiGLU + RMSNorm` sweeps the field.** With zero-parameter inner `RMSNorm` restoring signal scale, `SwiGLU` reaches **`0.4372`** at `b = 1`, and at the paper's mini-batch sweet spot **`b = 16`** hits **`10.73×` speedup** (`28.57 ms → 2.66 ms`) with **`MSE = 0.6557`**—more accurate than fully serial `b = 1` `TTT-MLP (SiLU)` (`0.7198`) while running an order of magnitude faster (`9.83×` for `SiLU` at `b = 16`, `0.7745` MSE).
 - **Push past `b = 64..128`** (`20.6×–35.8×` faster) and tokens late in a chunk query **stale weights** before recent facts are ever written, pushing `SiLU` MSE up to `1.032–1.156` (`0.883–0.935` for normalized `SwiGLU`).
 
-## Where this leaves us
+## So where does that leave things
 
 Stepping back from the equations, the entire arc collapses into one physical picture: a KV Cache stores untouched pins (`O(t)` space); linear attention tilts a rigid board (`O(1)` space, limited by rank); nonlinear TTT folds an elastic sheet via test-time gradient steps—unlocking subspace capacity and local gradient addressing at the price of chunked mini-batches and careful optimization dynamics (momentum, weight decay, normalization).
 

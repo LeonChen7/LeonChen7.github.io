@@ -264,7 +264,7 @@ const COPY: Record<
   en: {
     toggleClosed: "[+] detour: why activations exist & their full life (1943 Step → ReLU²)",
     toggleOpen: "[-] hide detour: why activations exist & their full life",
-    preludeTitle: "Prelude · Why do we need activation functions at all?",
+    preludeTitle: "Prelude · Why bother with activation functions at all?",
     preludeBody:
       "Stack 100 linear layers without a nonlinearity and matrix multiplication collapses the whole tower right back into a single flat plane:",
     preludeFormula: "W_L ⋯ W₂ W₁ x  =  (W_L ⋯ W₁) x  =  W_eff x",

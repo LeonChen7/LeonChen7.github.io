@@ -25,7 +25,7 @@ import { RigidPlaneWidget } from "../../components/ttt/RigidPlaneWidget";
 
 <ConfigShadowingWidget />
 
-试着拖动 `search.timeout`：在 `TTT-Linear` 里，一旦把 `search` 调到 `120s`，`billing.timeout` 就会被生生拽离 `5s`。下面我们把这种“串台”拆成一眼看懂的空间图像。
+试着拖动 `search.timeout`：在 `TTT-Linear` 里，一旦把 `search` 调到 `120s`，`billing.timeout` 就会被生生拽离 `5s`。下面把这种“串台”拆成一眼看懂的空间图像。
 
 ## 1. 线性记忆是一块刚性平板
 
@@ -62,7 +62,7 @@ $$f(k; W_1, b_1, W_2) = W_2\,\sigma(W_1 k + b_1)$$
 
 <ManifoldFoldWidget />
 
-这种空间折叠在高维里究竟换来了多少实实在在的记忆容量，还是全靠堆参数？为了公平检验，我们在 $d=16$ 上同时跑了**同线性预算**的窄层（`h=8`，264 参 vs 线性 256 参）、宽隐层（`h=64`，2112 参）以及**严格同参数量的 `SwiGLU`**（`h=42`，三套矩阵共 2100 参）：
+这种空间折叠在高维里究竟换来了多少实实在在的记忆容量，还是全靠堆参数？为了比得公平，我在 $d=16$ 上同时跑了**同线性预算**的窄层（`h=8`，264 参 vs 线性 256 参）、宽隐层（`h=64`，2112 参）以及**严格同参数量的 `SwiGLU`**（`h=42`，三套矩阵共 2100 参）：
 
 <Exp1CapacityChart />
 
@@ -94,7 +94,7 @@ $$\nabla_{W_1} \mathcal{L} = \big((W_2^\top e_t) \odot \sigma'(W_1 k_t + b_1)\bi
 
 这里顺手解开一个非常反直觉的现象：在**实验 1**（25 轮稳态）里领先 `SiLU` 11 倍的 **`SwiGLU`**，一到单遍流式的**实验 2B** 裸跑居然几乎推不动（`1.000 → 0.926`）。原因就在它的乘法门控 $g \odot u$：冷启动下两路各自缩小 $1/\sqrt{d}$，相乘导致隐藏层信号方差直接坍缩 $1/d$；如果硬把初始化方差拉大，又会触发对权重的三次方耦合爆炸。
 
-这也正是原论文给出的答案：**Sun et al. (2024)** 在 TTT-MLP 内部加了 `LayerNorm + Residual`（$f_W(x) = x + \text{LN}(W_2\,\text{GELU}(W_1 x))$），**Titans** 的神经记忆模块同样在 `SwiGLU` 外包了归一化与残差（$f_W(x) = x + \text{LN}(W_3(\text{SiLU}(W_1 x) \odot W_2 x))$）。我们照此给 `SwiGLU` 隐藏积补上一层零参数的 **Inner `RMSNorm`** 后，它立刻从“推不动”（`0.971`）翻身成为**实验 2B 全场最低误差**（$\eta=0.35$ 时 **`0.585`**，优于 `SiLU + 动量` 的 `0.644`，且 $\eta=1.00$ 全程不发散）。
+这也正是原论文给出的答案：**Sun et al. (2024)** 在 TTT-MLP 内部加了 `LayerNorm + Residual`（$f_W(x) = x + \text{LN}(W_2\,\text{GELU}(W_1 x))$），**Titans** 的神经记忆模块同样在 `SwiGLU` 外包了归一化与残差（$f_W(x) = x + \text{LN}(W_3(\text{SiLU}(W_1 x) \odot W_2 x))$）。我照着给 `SwiGLU` 隐藏积补上一层零参数的 **Inner `RMSNorm`** 后，它立刻从“推不动”（`0.971`）翻身成为**实验 2B 全场最低误差**（$\eta=0.35$ 时 **`0.585`**，优于 `SiLU + 动量` 的 `0.644`，且 $\eta=1.00$ 全程不发散）。
 
 <Exp2StabilityWidget />
 
