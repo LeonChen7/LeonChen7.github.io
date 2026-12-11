@@ -88,6 +88,7 @@ function easeOutExpo(t: number): number {
 
 function easeOutBack(t: number): number {
   const x = clamp01(t);
+  if (x <= 0) return 0; // the polynomial gives ~1e-16 at 0, which `> 0` checks read as "visible"
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
@@ -420,7 +421,7 @@ function renderAct0(ctx: CanvasRenderingContext2D, t: number) {
   // the gate drops between word 12 and word 13
   const GATE_AT = 6.0;
   const gate = easeOutBack(clamp01((t - GATE_AT) / 0.45));
-  if (gate > 0) {
+  if (t >= GATE_AT) { // not `gate > 0`: easeOutBack(0) is ~1e-16, which drew the gate over the telegram from t = 0
     const gx = SX + 6 * (CELL + GAP) + 2;
     const gTop = lerp(170, 392, gate);
     fillRoundRect(ctx, gx - 5, gTop, 10, 160, 4, C_BRASS);

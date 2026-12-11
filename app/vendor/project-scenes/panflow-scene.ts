@@ -81,6 +81,7 @@ function easeOutCubic(t: number): number {
 
 function easeOutBack(t: number): number {
   const x = clamp01(t);
+  if (x <= 0) return 0; // the polynomial gives ~1e-16 at 0, which `> 0` checks read as "visible"
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
