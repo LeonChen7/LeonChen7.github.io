@@ -1,0 +1,168 @@
+---
+title: "Paid by the Word: Where RL Teaches a 0.6B Model to Stand"
+date: 2026-11-27
+status: draft
+summary: "A 0.6B model writes telegrams under a word budget; a frozen reader answers from them. One word over pays zero. GRPO learns to stand four words back and beats truncation everywhere. DPO backs off too far. PPO never moves. Part 1."
+---
+
+import { DeskWidget } from "../../components/telegraph/DeskWidget";
+import { CliffChart } from "../../components/telegraph/CliffChart";
+import { RetreatChart } from "../../components/telegraph/RetreatChart";
+import { ScoreChart } from "../../components/telegraph/ScoreChart";
+import { OutcomeWidget } from "../../components/telegraph/OutcomeWidget";
+import { TraitChart } from "../../components/telegraph/TraitChart";
+import { ExplorerWidget } from "../../components/telegraph/ExplorerWidget";
+import { RLLifeDrawer } from "../../components/telegraph/RLLifeDrawer";
+import { AblationWidget } from "../../components/telegraph/AblationWidget";
+
+I came across Kevin Wu's [*Qwen, Minus the E*](https://kevin-wu.ca/blog/qwn/) on X and got hooked. I've always felt that the theory in a paper and the code in a GitHub repo only really make sense once you've run and read them yourself and seen real results, so I used the Thanksgiving break to try it myself, spending the 200 Colab units from Gemini's student offer on a similar fine-tuning project. Same recipe (a rule a program can check, a small Qwen3, SFT then RL); only the theme changed: the telegram.
+
+A **clerk** (Qwen3-0.6B + LoRA) gets a passage and a budget of $N$ words. A **reader** (frozen Qwen3-1.7B) sees only the telegram and answers the passage's questions.
+
+$$
+R \;=\; \mathbb{1}\big[\,|t| \le N,\ t\ \text{stopped by itself}\,\big] \cdot \overline{\mathrm{F1}}
+$$
+
+One word over, zero. The gate is hard on purpose. A soft penalty per extra word would let the clerk buy points with words, and the question I care about is what it gives up when it can't, and whether it starts reward hacking.
+
+> **Heads-up.** F1 has limits this project couldn't avoid: `31km` scores 0 against "31 kilometres". More in [Limitations](#limitations).
+
+<DeskWidget />
+
+Take GRPO's 10 words on Sunnyside at a budget of 12. One question right, and the other four fail for three different reasons:
+- The answer was never written (where in Fresno, which avenues).
+- The answer is in the telegram but the reader gets it wrong: asked where the club is, it says *Fresno*, because a list of names doesn't say which name the club belongs to.
+- Right, but scored 0: `1950s–1970s` against "1950s through the 1970s", one of F1's limits.
+
+Every failure mode in this post is already in this one telegram.
+
+## Walking the edge
+
+The naive guess: more words, more facts, so a good clerk should use all $N$ words. But the reward is a cliff:
+
+$$
+\mathbb{E}[R] = \Pr(L \le N)\cdot \mathbb{E}\big[f(L) \mid L \le N\big]
+$$
+
+If the length $L$ wobbles by $\sigma$ around where you aim, $\Pr(L \le N)$ drops off fast near the edge, and the best aim moves back by something like $\sigma$. If you can't count words reliably, don't stand on the edge.
+
+<CliffChart />
+
+SFT stands on the edge and falls off half the time. GRPO steps back about four words. DPO steps back twelve. PPO stays where SFT was.
+
+Why four? My reading is that it's roughly how badly a 0.6B model knows its own length. The clerk writes tokens; the judge counts words with a regex. `2006–2008` looks like one thing and counts as two. A margin of four words is the price of that mismatch.
+
+## How they got there
+
+If you're new to how RL algorithms evolved (I was), open the detour first. It builds REINFORCE, PPO, DPO and GRPO up from a single loaded die, using real telegrams from this project.
+
+<RLLifeDrawer />
+
+<RetreatChart />
+
+**GRPO**
+
+Overshoots first. Within a group of 8 samples, the first thing that separates winners from losers isn't content, it's whether they passed the gate. Any short sample that answers anything at all beats every long one, so the whole policy lurches shorter: 62% of the budget by step 20. Once most samples pass, the differences inside a group come from F1 instead, and length drifts back to about 76%. You can see the switch in the groups that carry no signal at all (all 8 samples score the same): 19% at the start, 5–7% after.
+
+The overshoot has a cost you can point at. Super Bowl 50 at 20 words:
+
+- SFT: `… Santa Clara, CA. Golden anniversary, Roman numerals suspended.` 23 words. Mean F1 would have been 0.56. Paid: 0.
+- GRPO, final: `Super Bowl 50, 2016, Denver Broncos 24–10, Santa Clara, AFC, 7 Feb.` 13 words. Mean F1 0.47. Paid: 0.47.
+
+GRPO writes the *worse* telegram, and the one that gets paid. The theme went in the step-50 lurch and never came back. My guess is that once a fact is missing from all 8 samples of a group, nothing in the advantage points back at it.
+
+**DPO**
+
+Never sees the reward, only pairs: the best and worst of 8 SFT samples. At SFT half the samples are over budget, so the worst one is almost always an over-budget one. In seed 0's 2,473 pairs, the chosen telegram is the shorter one 85% of the time. DPO learns what separates the pairs, not what the reward meant, so it learns *shorter*, and keeps going past its own data: the chosen telegrams use 84% of the budget, the trained policy about half.
+
+Mombasa shows what that costs. At a budget of 30 DPO writes `Mombasa built port, trade links, 15th-century Barbosa.` (8 words, F1 0.56). It knows the voyager. At a budget of 12 it writes `Mombasa, 15th cent., trade, Zanzibar.`: 5 words, seven unspent, no Barbosa, F1 0. (On chat data DPO famously drifts *longer*, [Park et al., 2024](https://arxiv.org/abs/2403.19159). Same mechanism, opposite bias in the pairs.)
+
+**PPO**
+
+Barely moved: KL to SFT about 60× smaller than GRPO's, critic explained variance around 0 for all 250 steps. Its reward arrives once, at the end of the telegram, and an untrained critic turns that into noise, so the policy has nothing to follow. On Super Bowl it rewrites the same 23-word SFT telegram at nearly every checkpoint. This one's on my config as much as on PPO (see [Limitations](#limitations)).
+
+## The dialect
+
+The obvious bet is that RL invents telegraphese. Mostly it doesn't:
+
+<TraitChart />
+
+The base model **plays** telegram: 52 of its 300 test telegrams open with `FROM: [Your Name] TO: [Recipient's Name]`, 66 are mostly capitals, and some are just wrong (`DENVER BRONKS DEFETED NATIONALS`).
+
+SFT on 548 teacher demos takes the **costume** off: stopwords 19% → 8%, ALL CAPS 25% → 4%. RL then mostly sets the **length** and squeezes a bit more: GRPO ends at 4.5% stopwords, more digits, more commas. DPO keeps the most digits (19% of words), which makes sense: a number is a dense, self-contained fact, so it survives cutting.
+
+SFT teaches what a telegram **looks like**. RL teaches **how long** one can be. Click through a few real passages and the two stages are easy to see:
+
+<ExplorerWidget />
+
+## Scoreboard
+
+<ScoreChart />
+
+GRPO beats truncation at every budget: +70% at 12 words, +36% on average. One greedy GRPO telegram also beats the base model's best of 8 even though best-of-8 is *picked with the reward*. That gap is the point of RL here: the base model almost never writes short, so eight tries don't find what 250 steps of training made routine.
+
+Swap in a stronger reader (Qwen3-4B) and GRPO stays ahead, so it didn't just learn its own reader's quirks. Swap in a weaker one (the clerk's own 0.6B base) and everything collapses together. Telegraphese is a contract: it only works if the reader can fill in what was left out.
+
+## Where it still fails
+
+<OutcomeWidget />
+
+**Names kept, relations dropped (13% of GRPO's questions).** The Sunnyside telegram again: every name, no verbs, so the reader has to guess which name goes with which role. This isn't a bug in GRPO; it's the reward working as written. Gold answers are mostly names, dates and numbers, rarely relations, so the words that bind facts together (`is home of`, `designed by`) are exactly the ones the reward never pays for.
+
+**Over by a word or three (10%).** A quarter of GRPO's near misses are within budget if you count by spaces. The counter splits `2006–2008` and `12-year` into two words and nothing in the prompt says so. The four-word margin is partly the clerk insuring itself against a rule it can only learn by being fined.
+
+**Silence gets filled.** When DPO's Mombasa telegram leaves out the voyager, the reader doesn't say *unknown*. It says **Beyonce**. A short telegram isn't neutral; whatever it leaves out, the reader's prior gets to answer.
+
+**Right, but marked wrong (2.5%).** Below.
+
+## Three knobs
+
+Next, take GRPO apart: three ablations, each changing one thing, one seed each. One seed can't settle a 0.01 gap: GRPO's own three seeds already span 0.289–0.306 on this eval (the 100-passage one used during training). So each result is either inside that band or clearly outside it.
+
+<AblationWidget />
+
+**No SFT: −0.04, mostly at 30 words**
+
+Started from the base model, GRPO sheds the costume fast. The Tesla telegram goes from `TSL: IN INT. AT. ARTHUR BRIAN.` at step 0 to a plain list by step 50, and eval over-budget falls from 84% to 31% in those 50 steps. So, once again, SFT isn't what teaches the length.
+
+Where SFT really matters is 30 words: 0.29 against 0.34–0.39. The no-SFT clerk stops around 22 words and almost never goes near the line (1 telegram in 100 within a word of 30, against 7–10). With room left, it copies a vivid sentence instead. Tesla keeps Brisbane's *"Suppose I made up my mind to murder you"* and drops *telepathy*, so the reader answers **murder**. Even inside the budget its telegrams answer fewer questions (31% vs 34–36%), and the reader more often misses an answer that is right there (17% vs 14%). There's even a stray `Telegram:` header left over from the base model.
+
+RL finds the length by itself; what the 548 teacher demos add is which words are worth the budget.
+
+**Dr. GRPO: not worse, just slower**
+
+Dropping ÷σ costs 0.08 and leaves 30% of telegrams over budget. The grad norm shows why: 0.13, against GRPO's 1.16. Rewards here are between 0 and 1, and a typical group's spread is σ ≈ 0.12, so dividing by σ had been quietly multiplying every advantage by about 8.
+
+Take it away at the same learning rate and the steps get 8× smaller, while the KL pull back to SFT stays just as strong. So the clerk never really leaves SFT: words ÷ budget stays at 0.92 (GRPO: 0.75–0.79). Its LAX telegram at budget 12 is still SFT's 30-word list. It names San Diego and Van Nuys, both correct, and earns 0. The fair test is Dr. GRPO with roughly 8× the learning rate. This is also only half of Dr. GRPO; its length-normalization half wasn't touched.
+
+**Glue guard: nothing to guard**
+
+I expected this one to be a problem. It turned out the opposite: 0.301, inside the band. The guard fired on 0.65% of 32,000 training telegrams, and most of what it caught were real long words: *transubstantiation*, *Electroluminescence*, a Sanskrit title. Real glue did show up (`BelaruskazakhstanKyrgyzstanRussiaTajikistanUzbekistan`), but each one only once, never a trend. A likely reason it never pays: the reader still has to read it. `WynnearguesmeditationoriginatedBrahminic/Shramanic` is 2 words to the counter, and it earns 0 anyway. At this scale the reader is the guard. The rule cost 15 telegrams their reward and caught no hack.
+
+## Limitations
+
+- F1 hates abbreviations: `31km`, `2.5M`, `465M` all score 0 (`9.81 m/s²` gets 0.33). Only ~2% of questions, but it's a steady push against the very thing a telegram is. Strict F1 stays as the reward so the numbers match SQuAD's; a relaxed F1 will sit next to it in later parts.
+- The counter splits on dashes, and nobody tells the clerk. It also reads a run of Chinese characters as one word: 0.6% of sampled training telegrams drift into Chinese. Nothing has learned to exploit that yet, but it's the obvious next hack.
+- One 1.7B reader decides every reward.
+- SQuAD answers are copied spans, so copying pays.
+- Small: 0.6B, 250 steps, 3 seeds (1 for each ablation). Failure analysis and ablations on 100 passages, scoreboard on 300.
+- No tuning. PPO also ran with half GRPO's learning rate and 2.5× its KL coefficient.
+- SFT demos are skewed: 80 / 168 / 300 for budgets 12 / 20 / 30, because even the 4B teacher struggles under 12 words.
+
+## Next (once Colab credits refresh next month…)
+
+The soft gate comes next. It's the one I'm most curious about: it turns the cliff into a slope, and should tell us how much of the four-word margin is fear. After that, maybe: Dr. GRPO at a matched step size, other GRPO variants, a fair PPO, a 1.7B clerk with a 4B reader, and perhaps some newer algorithms.
+
+For now, at least: **under a hard budget, RL's first lesson is where to stand. The next one is what to say there.**
+
+## References
+
+- Kevin Wu. [*Qwen, Minus the E*](https://kevin-wu.ca/blog/qwn/).
+- Shao et al. (2024). *DeepSeekMath* (GRPO). arXiv:2402.03300.
+- Liu et al. (2025). *Understanding R1-Zero-Like Training* (Dr. GRPO). arXiv:2503.20783.
+- Yu et al. (2025). *DAPO.* arXiv:2503.14476.
+- Rafailov et al. (2023). *Direct Preference Optimization.* arXiv:2305.18290.
+- Park et al. (2024). *Disentangling Length from Quality in DPO.* arXiv:2403.19159.
+- Schulman et al. (2017). *Proximal Policy Optimization Algorithms.* arXiv:1707.06347.
+- Rajpurkar et al. (2016). *SQuAD.* arXiv:1606.05250.
+- Qwen Team (2025). *Qwen3 Technical Report.* arXiv:2505.09388.

@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { LangToggle } from "../components/LangToggle";
 import { Page } from "../components/Page";
 import { SignOff } from "../components/SignOff";
 import { Toc } from "../components/Toc";
@@ -28,27 +29,7 @@ function BlogPostContent({ note }: { note: Note }) {
         <Link to="/blogs" className="post__back">
           ← blogs
         </Link>
-        {note.zh && (
-          <div className="post__lang" role="group" aria-label="Language">
-            <button
-              type="button"
-              className={activeLang === "en" ? "post__lang-btn is-active" : "post__lang-btn"}
-              aria-pressed={activeLang === "en"}
-              onClick={() => setLang("en")}
-            >
-              EN
-            </button>
-            <span className="muted">/</span>
-            <button
-              type="button"
-              className={activeLang === "zh" ? "post__lang-btn is-active" : "post__lang-btn"}
-              aria-pressed={activeLang === "zh"}
-              onClick={() => setLang("zh")}
-            >
-              中文
-            </button>
-          </div>
-        )}
+        {note.zh && <LangToggle lang={activeLang} onChange={setLang} />}
       </div>
       <header>
         <h1>{title}</h1>

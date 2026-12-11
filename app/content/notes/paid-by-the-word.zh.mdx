@@ -1,0 +1,167 @@
+---
+title: 按字计费：强化学习教 0.6B 模型站在哪里
+date: 2026-11-27
+summary: 0.6B 模型在字数预算内写电报，冻结的读者只看电报答题。多写一个词就是 0 分。GRPO 学会往后站四个词，每个预算都赢了截断；DPO 退得太远；PPO 没动。系列第一篇。
+---
+
+import { DeskWidget } from "../../components/telegraph/DeskWidget";
+import { CliffChart } from "../../components/telegraph/CliffChart";
+import { RetreatChart } from "../../components/telegraph/RetreatChart";
+import { ScoreChart } from "../../components/telegraph/ScoreChart";
+import { OutcomeWidget } from "../../components/telegraph/OutcomeWidget";
+import { TraitChart } from "../../components/telegraph/TraitChart";
+import { ExplorerWidget } from "../../components/telegraph/ExplorerWidget";
+import { RLLifeDrawer } from "../../components/telegraph/RLLifeDrawer";
+import { AblationWidget } from "../../components/telegraph/AblationWidget";
+
+在X上刷到了 Kevin Wu 的 [*Qwen, Minus the E*](https://kevin-wu.ca/blog/qwn/)，很感兴趣，一直感觉论文上的理论，Github repo里面的代码，都要真正的自己跑过读过，看到真实的结果才能清楚来龙去脉，所以趁着感恩节来做做，用Gemini student offer的200个colab units跑了一个类似的微调项目，配方一样（程序能检查的规则、小 Qwen3、先 SFT 再 RL），只把主题换成了“电报”。
+
+**报务员**（Qwen3-0.6B + LoRA）拿到一段原文和 $N$ 个词的预算。**读者**（冻结的 Qwen3-1.7B）只看电报，回答这段原文的问题。
+
+$$
+R \;=\; \mathbb{1}\big[\,|t| \le N,\ t\ \text{自己停笔}\,\big] \cdot \overline{\mathrm{F1}}
+$$
+
+多一个词，0 分。门槛是故意设硬的。如果每多一个词只扣一点分，报务员就能拿字数换分数；我关心的恰恰是：换不了的时候，它会舍掉什么，又会不会发生Reward hacking。
+
+> **前情提要。** F1 有一些局限是这个项目没能避免的：`31km` 对“31 kilometres”是 0 分。详见[局限](#一些局限)。
+
+<DeskWidget />
+
+看 GRPO 在 Sunnyside、预算 12 下写的那 10 个词。答对一题，另外四题错在三种不同的原因上，
+- 答案压根没写（在 Fresno 的哪边、哪两条大道）。
+- 答案就在电报里，读者却答错了：问俱乐部在哪，它说 *Fresno*，因为一串名字没交代俱乐部属于哪个名字。
+- 答对了却是 0 分：`1950s–1970s` 对“1950s through the 1970s”，这是由于F1的局限。
+
+这篇文章里的每种失败，这一封电报里都有了。
+
+## 悬崖边上行走
+
+直觉上：词越多事实越多，好的报务员就该正好把 $N$ 个词都利用满。可奖励是一道悬崖：
+
+$$
+\mathbb{E}[R] = \Pr(L \le N)\cdot \mathbb{E}\big[f(L) \mid L \le N\big]
+$$
+
+如果长度 $L$ 在瞄准点附近晃动 $\sigma$，越靠近边缘 $\Pr(L \le N)$ 掉得越快，最优瞄准点就得往后退大约一个 $\sigma$。数不准字，就别站在边上。
+
+<CliffChart />
+
+SFT 站在边上，一半时间掉下去。GRPO 往后退了大约四个词。DPO 退了十二个。PPO 还站在 SFT 原来的位置。
+
+为什么是四个？我的理解是：这大约就是 0.6B 模型对自己写了多长的把握程度。报务员写的是 token，裁判用正则数的是词。`2006–2008` 看着是一个东西，数出来却是两个。四个词的余量，恰恰就是这层错位的代价。
+
+## 怎么走到那里的
+
+如果你对RL算法的发展不熟悉（和我一样），先展开下面这条支线。它从一颗灌了铅的骰子出发，用这个项目里的真实电报，一步步搭出 REINFORCE、PPO、DPO 和 GRPO。
+
+<RLLifeDrawer />
+
+<RetreatChart />
+
+**GRPO**
+
+先退过了头。在这套奖励下，同一组 8 个样本里，最先把赢家和输家分开的不是内容，而是有没有过门槛。只要答对一点点，任何一个短样本都能赢过所有长样本，所以整个策略一下子往短里冲：第 20 步只用预算的 62%。等大部分样本都能过门槛，组内的差别就改由 F1 决定，长度再慢慢回到约 76%。从没有信号的组（8 个样本得分完全一样）也能看到这个切换：一开始 19%，之后只剩 5% 到 7%。
+
+退过头是有代价的，而且能确切地指出来。超级碗，20 词预算：
+
+- SFT：`… Santa Clara, CA. Golden anniversary, Roman numerals suspended.` 23 个词。如果付钱，平均 F1 是 0.56。实付：0。
+- GRPO 最终版：`Super Bowl 50, 2016, Denver Broncos 24–10, Santa Clara, AFC, 7 Feb.` 13 个词。平均 F1 0.47。实付：0.47。
+
+GRPO 写的是*更差*的那封电报，也是拿到钱的那封。比赛主题在第 50 步那次猛退里丢了，再也没回来。一个合理的推测是：一旦某个事实在一组 8 个样本里都没出现，优势里就没有任何东西会把它拉回来。
+
+**DPO**
+
+从不看奖励，只看偏好对：8 个 SFT 样本里最好的和最差的。SFT 阶段一半样本会超预算，所以最差的那条几乎总是超预算的。在种子 0 的 2,473 对里，85% 被选中的是更短的那条。DPO 学的是什么能把这两条分开，而不是奖励本来想要什么，所以它学会了“短”，还越过自己的数据继续短下去：被选中的电报平均用掉预算的 84%，训练后的策略只用一半左右。
+
+蒙巴萨案例中能看出代价。预算 30 时 DPO 写 `Mombasa built port, trade links, 15th-century Barbosa.`（8 个词，F1 0.56），它是知道那个航海家的。预算 12 时它写 `Mombasa, 15th cent., trade, Zanzibar.`：5 个词，七个词没用，没有 Barbosa，F1 是 0。（在对话数据上 DPO 出了名地越写越*长*，见 [Park et al., 2024](https://arxiv.org/abs/2403.19159)。机制一样，只是偏好对的偏差方向反了。）
+
+**PPO**
+
+几乎没动：相对 SFT 的 KL 比 GRPO 小约 60 倍，评论家的解释方差 250 步都在 0 附近。它的奖励只在电报结尾给一次，一个没训练过的评论家把它变成了噪声，策略就没有可以跟的方向。超级碗那段，它几乎每个检查点都把 SFT 那封 23 个词的电报原样再写一遍。这一条，实验配置和 PPO 本身一样有责任（见[局限](#一些局限)）。
+
+## 电报体
+
+最自然的直觉是，实验里电报体是 RL 发明的，其实大部分不是：
+
+<TraitChart />
+
+基座模型是在**扮演**电报：300 封测试电报里有 52 封以 `FROM: [Your Name] TO: [Recipient's Name]` 开头，66 封大部分是大写，还有一些干脆是错的（`DENVER BRONKS DEFETED NATIONALS`）。
+
+用 548 条老师示范做完 SFT，这身**戏服**就脱了：停用词 19% → 8%，全大写 25% → 4%。RL 接下来主要定**长度**，再多压一点：GRPO 最后停用词 4.5%，数字更多，逗号更多。DPO 保留的数字最多（19% 的词含数字），这很合理：数字是又密又自成一体的事实，砍的时候最容易活下来。
+
+SFT 教的是电报**长什么样**，RL 教的是电报**能有多长**。随便点几段真实原文，两个阶段一眼就能看出来：
+
+<ExplorerWidget />
+
+## 记分牌
+
+<ScoreChart />
+
+GRPO 在每个预算下都赢了截断：12 词时高 70%，平均高 36%。一封贪心生成的 GRPO 电报，还赢了基座模型的 best-of-8，哪怕 best-of-8 是*直接用奖励挑的*。这个差距正是 RL 在这里的意义：基座模型几乎从不写短，试 8 次也找不到 250 步训练之后变成日常的东西。
+
+换成更强的读者（Qwen3-4B），GRPO 依然领先，说明它学到的不只是自己读者的怪癖。换成更弱的（报务员自己的 0.6B 基座），所有方法一起垮掉。电报体是一份契约：只有读者能把省掉的东西补回来，它才成立。
+
+## 还在哪里失败
+
+<OutcomeWidget />
+
+**留了名字，丢了关系（GRPO 13% 的问题）。** 还是 Sunnyside 那封：名字都在，动词全无，读者只能猜哪个名字对应哪个角色。这不是 GRPO 的 bug，而是奖励在照字面执行。标准答案大多是名字、日期和数字，很少是关系，所以把事实绑在一起的那些词（`is home of`、`designed by`）正是奖励从来不付钱的词。
+
+**多一两个词（10%）。** GRPO 擦边超预算的电报里，四分之一按空格数其实没超。计数器把 `2006–2008` 和 `12-year` 都拆成两个词，提示里却一个字都没提。那四个词的余量，有一部分是报务员在给一条只能靠挨罚才学得会的规则上保险。
+
+**沉默会被填上。** DPO 那封蒙巴萨电报没写航海家，读者没有说 *unknown*，而是说 **Beyonce**。短电报不是中性的：它省掉什么，读者的先验就替它回答什么。
+
+**答对了，但被判错（2.5%）。** 见下。
+
+## 三个旋钮
+
+继续拆解每一个组件看消融实验，每组只改 GRPO 的一个地方，各跑 1 个种子。1 个种子分不清 0.01 的差距：GRPO 自己的 3 个种子在这份评测（训练时用的 100 段）上就落在 0.289–0.306 之间，所以每个结果只看它在这个区间之内，还是明显在区间之外。
+
+<AblationWidget />
+
+**不做 SFT：少 0.04，主要少在 30 词**
+
+直接从基座模型出发，GRPO 很快就脱掉了那身“戏服”。Tesla 那封电报在第 0 步还是 `TSL: IN INT. AT. ARTHUR BRIAN.`，到第 50 步已经变成一串干净的列表；评测里的超预算比例也在这 50 步里从 84% 掉到 31%。所以再次证明教会长度的不是 SFT。
+
+SFT 真正起作用的是在 30 词：0.29 对 0.34–0.39。没做 SFT 的报务员写到 22 词左右就停了，几乎不去碰那条线（100 封里只有 1 封离 30 词不到一个词，GRPO 是 7–10 封）。剩下的空间它拿去抄一句画面感强的原话：Tesla 那封留下了 Brisbane 的 *"Suppose I made up my mind to murder you"*，却丢了 *telepathy*，于是读者答 **murder**。即使在预算之内，它的电报能答对的问题也更少（31% 对 34–36%），读者“答案就在电报里却没用上”的情况也更多（17% 对 14%）。甚至还残留着基座模型留下的 `Telegram:` 抬头。
+
+长度 RL 自己就能找到；那 548 条老师示范补上的，是哪些词值得花预算。
+
+**Dr. GRPO：不是更差，只是更慢**
+
+去掉“除以 σ”之后少了 0.08，还有 30% 的电报超预算。梯度范数说明了原因：0.13，而 GRPO 是 1.16。这里的奖励在 0 到 1 之间，一组样本的典型标准差 σ ≈ 0.12，所以除以 σ 其实一直在悄悄把每个优势放大约 8 倍。
+
+学习率不变却去掉它，步子就小了 8 倍，而把模型拉回 SFT 的 KL 力度一点没变。所以报务员基本没离开 SFT：词数 ÷ 预算停在 0.92（GRPO 是 0.75–0.79）。它在预算 12 下写的 LAX 电报还是 SFT 那份 30 词的清单，San Diego 和 Van Nuys 都写对了，奖励却是 0。公平的比较应该是把 Dr. GRPO 的学习率调大到约 8 倍。而且这里只做了 Dr. GRPO 的一半，长度归一化那一半没动。
+
+**防粘连：没什么可防的**
+
+我一开始原以为这个会是一个问题，但是结果却相反，0.301，在区间之内。这条规则在 32,000 封训练电报里只触发了 0.65%，抓到的大多是真的长单词：*transubstantiation*、*Electroluminescence*、一个梵文书名。真正的粘连也出现过（`BelaruskazakhstanKyrgyzstanRussiaTajikistanUzbekistan`），但每个都只出现一次，没有形成趋势。一个可能的原因是：读者还得读得懂。`WynnearguesmeditationoriginatedBrahminic/Shramanic` 对计数器来说只算 2 个词，可照样拿 0 分。在这个规模下，读者本身就是防线。这条规则让 15 封电报丢了奖励，却没抓到任何作弊。
+
+## 一些局限
+
+- F1 讨厌缩写：`31km`、`2.5M`、`465M` 都是 0 分（`9.81 m/s²` 拿 0.33）。只占约 2% 的问题，但它一直在把 RL 往“别缩写”推，而缩写正是电报本身。奖励仍用严格 F1，好和 SQuAD 的数字对齐；之后的文章会把宽松 F1 放在旁边。
+- 计数器按连字符拆词，没人告诉报务员。它还把一串连着的汉字当成一个词：训练采样里有 0.6% 的电报会中途写成中文。目前还没有被学去钻空子，但这显然是下一个漏洞。
+- 每一份奖励都由同一个 1.7B 读者决定。
+- SQuAD 答案是原文片段，照抄占便宜。
+- 规模小：0.6B、250 步、3 个种子（每个消融只有 1 个）。失败分析和消融用 100 段，记分牌用 300 段。
+- 没调参。PPO 的学习率还只有 GRPO 的一半，KL 系数是 2.5 倍。
+- SFT 示范偏科：预算 12 / 20 / 30 分别是 80 / 168 / 300 条，因为连 4B 老师也很难守住 12 个词。
+
+## 接下来 （下个月colab刷新额度。。）
+
+软门槛后续会补上。这是我最好奇的一组：它把悬崖变成斜坡，能告诉我们那四个词的余量里有多少是出于害怕。之后也许会拓展步长对齐的 Dr. GRPO、其他 GRPO 变体、公平的 PPO，以及 1.7B 写、4B 读，甚至更新的一些算法。
+
+至少对现在来说：**硬预算下，RL 教的第一课是站在哪，下一课，是站在那儿说什么**。
+
+## 参考文献
+
+- Kevin Wu. [*Qwen, Minus the E*](https://kevin-wu.ca/blog/qwn/).
+- Shao et al. (2024). *DeepSeekMath* (GRPO). arXiv:2402.03300.
+- Liu et al. (2025). *Understanding R1-Zero-Like Training* (Dr. GRPO). arXiv:2503.20783.
+- Yu et al. (2025). *DAPO.* arXiv:2503.14476.
+- Rafailov et al. (2023). *Direct Preference Optimization.* arXiv:2305.18290.
+- Park et al. (2024). *Disentangling Length from Quality in DPO.* arXiv:2403.19159.
+- Schulman et al. (2017). *Proximal Policy Optimization Algorithms.* arXiv:1707.06347.
+- Rajpurkar et al. (2016). *SQuAD.* arXiv:1606.05250.
+- Qwen Team (2025). *Qwen3 Technical Report.* arXiv:2505.09388.

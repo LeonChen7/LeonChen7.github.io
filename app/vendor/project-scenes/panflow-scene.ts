@@ -55,31 +55,15 @@ function actFromTime(t: number): PanflowActIndex {
 }
 
 function captionForTime(t: number): string {
-  if (t < 5.4) {
-    return "Above the waterline: HTTP 200 OK · Below: hidden tool crashes & retry loops invisible to logs";
-  }
-  if (t < 10.5) {
-    return "One user query triggers 2 hidden failures and 5× token burn beneath the surface";
-  }
-  if (t < 16.0) {
-    return "Mechanical sluice sifts Kafka spans: fusing dupes, recovering 45m late spans & storing Iceberg blocks";
-  }
-  if (t < 22.5) {
-    return "Chaos drill · Poison & expired spans divert to Quarantine and trip the 5.0% dbt circuit breaker";
-  }
-  if (t < 30.2) {
-    return "A prompt edit at Day 5 midnight spikes tool errors +18% while HTTP still reports 200 OK";
-  }
-  if (t < 40.0) {
-    return "Zooming into 00:00 UTC · SCD Type 2 anchors Maya's cross-midnight chat to v1 at start_time";
-  }
-  if (t < 49.4) {
-    return "The RL flywheel turns Maya's failed -> fixed retry into free GRPO training gold";
-  }
-  if (t < 58.0) {
-    return "Zero-copy Iceberg dock · DuckDB (97.1 ms) & PySpark (5.49 s) share data with $0.00 diff";
-  }
-  return "panflow (in progress) · Local-first LLM agent observability lakehouse & automated RL data flywheel";
+  if (t < 7.0) return "Above the waterline: HTTP 200 OK · Below: a failed tool call and a silent self-retry";
+  if (t < 10.5) return "2 hidden errors and 5× the planned tokens, invisible to HTTP logs";
+  if (t < 16.05) return "Three gates · schema check, span_id dedup, a 24h watermark that still merges 45-min-late spans";
+  if (t < 22.5) return "Chaos drill · 5,000 bad spans quarantined at 100% recall; the 5% dbt gate halts the ML export";
+  if (t < 30.2) return "pv_v2 ships at Day 5 midnight · tool errors jump 4% → 22% while HTTP stays 200 OK";
+  if (t < 40.0) return "SCD2 joins on start_time, so Maya's 23:57 chat stays on pv_v1 · 10 / 10 cross-midnight sessions";
+  if (t < 49.4) return "Panning for gold · routine sessions wash out; a failed → fixed one becomes a GRPO pair";
+  if (t < 58.0) return "One Iceberg table · DuckDB 97.10 ms vs PySpark 5,492.62 ms, same $174.140132, $0.00 diff";
+  return "panflow · Local-first LLM agent observability lakehouse & automated RL data flywheel";
 }
 
 function clamp01(v: number): number {
@@ -368,2192 +352,1042 @@ function drawGoldIngot(
 }
 
 // ===========================================================================
-// ACT 0: Iceberg Waterline Cross-Section (0.0 -> 10.5s)
+// Shared pieces for acts 0-3: an imagined "panflow console" product window.
+// Every number shown comes from the repo's README / artifacts (verify-chaos, verify-drift,
+// perf_spark_vs_duckdb, perf_partition_bench) or from SPEC's example trace.
+// ===========================================================================
+function pfHash(i: number, k: number) {
+  const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function pfCenter(ctx: CanvasRenderingContext2D, s: string, x: number, y: number) {
+  ctx.fillText(s, x - ctx.measureText(s).width / 2, y);
+}
+
+function pfRight(ctx: CanvasRenderingContext2D, s: string, x: number, y: number) {
+  ctx.fillText(s, x - ctx.measureText(s).width, y);
+}
+
+function pfTitle(ctx: CanvasRenderingContext2D, title: string, sub: string) {
+  ctx.font = `800 34px ${FONT_SANS}`;
+  ctx.fillStyle = C_NAVY;
+  ctx.fillText(title, 60, 82);
+  ctx.font = `500 17px ${FONT_SANS}`;
+  ctx.fillStyle = C_SLATE;
+  ctx.fillText(sub, 60, 112);
+}
+
+function pfWindow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, title: string, dark = false) {
+  ctx.save();
+  ctx.shadowColor = "rgba(16, 36, 56, 0.16)";
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 10;
+  fillRoundRect(ctx, x, y, w, h, 16, dark ? "#0f1f30" : C_PAPER);
+  ctx.restore();
+  fillRoundRect(ctx, x, y, w, h, 16, "rgba(0,0,0,0)", dark ? "#24384d" : C_RULE, 1.2);
+  ctx.save();
+  roundRect(ctx, x, y, w, 40, 16);
+  ctx.clip();
+  ctx.fillStyle = dark ? "#16293d" : C_TINT;
+  ctx.fillRect(x, y, w, 40);
+  ctx.restore();
+  ["#ec6a5e", "#f4bf4f", "#61c554"].forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(x + 22 + i * 18, y + 20, 6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.font = `700 13px ${FONT_MONO}`;
+  ctx.fillStyle = dark ? "#8fa6bd" : C_SLATE;
+  pfCenter(ctx, title, x + w / 2, y + 25);
+}
+
+function pfShake(p: number, amp: number) {
+  if (p < 0 || p > 0.45) return 0;
+  return Math.sin(p * 70) * amp * (1 - p / 0.45);
+}
+
+function pfStamp(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  lines: string[],
+  tone: string,
+  p: number,
+  w = 330,
+  h = 150
+) {
+  if (p <= 0) return;
+  const k = clamp01(p / 0.22);
+  const s = lerp(2.3, 1, easeOutCubic(k));
+  ctx.save();
+  ctx.globalAlpha *= k;
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.07);
+  ctx.scale(s, s);
+  fillRoundRect(ctx, -w / 2, -h / 2, w, h, 14, "rgba(255,255,255,0.9)", tone, 5);
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, -w / 2 + 10, -h / 2 + 10, w - 20, h - 20, 9);
+  ctx.stroke();
+  ctx.fillStyle = tone;
+  let fs = lines.length > 1 ? 44 : 50;
+  ctx.font = `900 ${fs}px ${FONT_SANS}`;
+  const tw = ctx.measureText(lines[0]).width;
+  if (tw > w - 50) {
+    fs = Math.floor((fs * (w - 50)) / tw);
+    ctx.font = `900 ${fs}px ${FONT_SANS}`;
+  }
+  pfCenter(ctx, lines[0], 0, lines.length > 1 ? -2 : 17);
+  if (lines[1]) {
+    ctx.font = `800 20px ${FONT_MONO}`;
+    pfCenter(ctx, lines[1], 0, 38);
+  }
+  ctx.restore();
+}
+
+function pfCount(n: number) {
+  return Math.round(n).toLocaleString("en-US");
+}
+
+// ===========================================================================
+// ACT 0: The agent said 200 OK (0 -> 10.5s)
+//   The chat looks fine. panflow opens the trace underneath: a failed tool call,
+//   a silent self-retry, and five times the tokens.
 // ===========================================================================
 function renderAct0(ctx: CanvasRenderingContext2D, t: number) {
-  const crackAt = 2.6;
-  const isCracked = t >= crackAt;
-  const crackAge = isCracked ? t - crackAt : 0;
-  const recoil =
-    isCracked && crackAge < 0.35 ? Math.sin(crackAge * 44) * (1 - crackAge / 0.35) * 3.2 : 0;
-  const resolved = t >= 6.4;
-
+  const enter = easeOutCubic(clamp01(t / 0.5));
+  const PINGS = [6.7, 7.6]; // sonar pings that find the two hidden errors
+  const found = PINGS.filter((p) => t >= p + 0.35).length;
+  const WL = 330; // waterline
   ctx.save();
-  ctx.translate(recoil * 0.4, recoil);
+  ctx.globalAlpha = enter;
 
-  drawObservatoryHeader(
-    ctx,
-    "01 · THE ICEBERG ABOVE & BELOW THE SURFACE",
-    "Your Agent Returned 200 OK — Here's What It Hid",
-    "What flat HTTP monitoring sees vs. the recursive multi-turn failure tree unfolding underwater",
-    resolved
-      ? { text: "5x TOKEN BURN · MASKED", bg: C_GOLD_BG, border: "#e2be79", fg: C_GOLD }
-      : { text: "HTTP 200 OK", bg: C_EMERALD_BG, border: "#98d2be", fg: C_EMERALD }
-  );
+  // the water, cleared from the top down as panflow's lens sinks
+  const sink = easeInOutCubic(clamp01((t - 2.2) / 3.6));
+  const water = ctx.createLinearGradient(0, WL, 0, LOGICAL_H);
+  water.addColorStop(0, "#14486a");
+  water.addColorStop(1, "#071a2b");
+  ctx.fillStyle = water;
+  ctx.fillRect(0, WL, LOGICAL_W, LOGICAL_H - WL);
 
-  const waterY = 266;
-  const leftEdge = 48;
-  const stageW = LOGICAL_W - 96; // 1184
-
-  // --- SUBMERGED ARCTIC OCEAN (Clipped bottom frame) ---
+  // the iceberg: a small tip above, a huge body below
+  const ICX = 850;
   ctx.save();
-  roundRect(ctx, leftEdge, waterY - 12, stageW, 728 - (waterY - 12), 12);
-  ctx.clip();
-
-  const seaGrad = ctx.createLinearGradient(0, waterY - 10, 0, 728);
-  seaGrad.addColorStop(0, "#154965");
-  seaGrad.addColorStop(0.45, "#0f364d");
-  seaGrad.addColorStop(1, "#081f2e");
-  ctx.fillStyle = seaGrad;
-  ctx.fillRect(leftEdge, waterY - 12, stageW, 728 - (waterY - 12));
-
-  // Soft diagonal underwater sun shafts
-  for (let i = 0; i < 4; i++) {
-    const rx = 250 + i * 210;
-    const beam = ctx.createLinearGradient(rx, waterY, rx + 90, 700);
-    beam.addColorStop(0, "rgba(170, 232, 248, 0.08)");
-    beam.addColorStop(1, "rgba(170, 232, 248, 0)");
-    ctx.fillStyle = beam;
-    ctx.beginPath();
-    ctx.moveTo(rx, waterY - 10);
-    ctx.lineTo(rx + 96, waterY - 10);
-    ctx.lineTo(rx + 230, 728);
-    ctx.lineTo(rx + 60, 728);
-    ctx.closePath();
+  ctx.beginPath();
+  ctx.moveTo(ICX - 150, WL);
+  ctx.lineTo(ICX - 70, 196);
+  ctx.lineTo(ICX - 18, 226);
+  ctx.lineTo(ICX + 34, 168);
+  ctx.lineTo(ICX + 160, WL);
+  ctx.closePath();
+  const tip = ctx.createLinearGradient(0, 168, 0, WL);
+  tip.addColorStop(0, "#ffffff");
+  tip.addColorStop(1, "#cfe6f0");
+  ctx.fillStyle = tip;
+  ctx.fill();
+  ctx.strokeStyle = "#9cc3d4";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(ICX - 150, WL);
+  ctx.lineTo(ICX - 330, 470);
+  ctx.lineTo(ICX - 300, 640);
+  ctx.lineTo(ICX - 120, 740);
+  ctx.lineTo(ICX + 200, 740);
+  ctx.lineTo(ICX + 310, 600);
+  ctx.lineTo(ICX + 280, 430);
+  ctx.lineTo(ICX + 160, WL);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(160, 215, 235, 0.13)";
+  ctx.fill();
+  const redness = clamp01((t - PINGS[0] - 0.3) / 1.6);
+  if (redness > 0) {
+    ctx.fillStyle = `rgba(255, 110, 100, ${0.14 * redness})`;
     ctx.fill();
   }
-
-  // Massive submerged crystalline iceberg body
-  const iceBody: [number, number][] = [
-    [350, waterY - 6],
-    [736, waterY - 6],
-    [820, 392],
-    [778, 560],
-    [652, 686],
-    [470, 704],
-    [318, 594],
-    [282, 408],
-  ];
-  const iceGrad = ctx.createLinearGradient(282, waterY, 780, 704);
-  iceGrad.addColorStop(0, "rgba(196, 240, 252, 0.22)");
-  iceGrad.addColorStop(0.5, "rgba(128, 210, 234, 0.14)");
-  iceGrad.addColorStop(1, "rgba(86, 178, 208, 0.08)");
-  ctx.fillStyle = iceGrad;
-  ctx.beginPath();
-  iceBody.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-  ctx.closePath();
-  ctx.fill();
-
-  // Crystalline facet lines inside iceberg
-  ctx.strokeStyle = "rgba(182, 236, 252, 0.22)";
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.moveTo(476, waterY);
-  ctx.lineTo(540, 440);
-  ctx.lineTo(470, 704);
-  ctx.moveTo(540, 440);
-  ctx.lineTo(820, 392);
-  ctx.moveTo(540, 440);
-  ctx.lineTo(282, 408);
+  ctx.strokeStyle = "rgba(160, 215, 235, 0.35)";
   ctx.stroke();
-
-  // Underwater Iceberg OTel Trace Tree
-  const treeSteps = [
-    {
-      x: 422,
-      y: 292,
-      w: 256,
-      title: "USER_TURN",
-      sub: "Q3 refund rate?",
-      state: "ok",
-      tAt: 0.4,
-    },
-    {
-      x: 422,
-      y: 368,
-      w: 274,
-      title: "LLM_CALL · Qwen3-32B",
-      sub: "1,240 tok -> plan sql",
-      state: "ok",
-      tAt: 1.2,
-    },
-    {
-      x: 342,
-      y: 446,
-      w: 364,
-      title: 'TOOL_CALL · sql("refnd_rt")',
-      sub: "ToolSchemaValidationError",
-      state: "err",
-      tAt: 2.6,
-    },
-    {
-      x: 416,
-      y: 526,
-      w: 320,
-      title: "LLM_CALL · Self-Retry",
-      sub: "+2,480 tok context snowball",
-      state: "warn",
-      tAt: 4.1,
-    },
-    {
-      x: 416,
-      y: 604,
-      w: 320,
-      title: 'TOOL_CALL · sql("refund_rate")',
-      sub: "OK · 4.2% resolved",
-      state: "done",
-      tAt: 5.5,
-    },
-  ];
-
-  treeSteps.forEach((step, idx) => {
-    const p = easeOutCubic((t - step.tAt) / 0.6);
-    if (p <= 0) return;
+  ctx.restore();
+  const okPop = easeOutBack(clamp01((t - 1.7) / 0.4));
+  if (okPop > 0) {
     ctx.save();
-    ctx.globalAlpha = p;
-
-    if (idx > 0) {
-      const prev = treeSteps[idx - 1];
-      const sx = prev.x + prev.w * 0.45;
-      const sy = prev.y + 52;
-      const ex = step.x + step.w * 0.45;
-      const ey = step.y;
-      ctx.strokeStyle =
-        step.state === "err" ? "#ff7b72" : step.state === "done" ? "#4cd8a7" : "rgba(182, 236, 252, 0.55)";
-      ctx.lineWidth = step.state === "err" ? 2.2 : 1.7;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.bezierCurveTo(sx, sy + 14, ex, ey - 14, ex, ey);
-      ctx.stroke();
-    }
-
-    const bg =
-      step.state === "err"
-        ? "rgba(199, 52, 43, 0.28)"
-        : step.state === "warn"
-          ? "rgba(201, 123, 16, 0.26)"
-          : step.state === "done"
-            ? "rgba(22, 124, 90, 0.28)"
-            : "rgba(16, 44, 66, 0.72)";
-    const border =
-      step.state === "err"
-        ? "#ff8078"
-        : step.state === "warn"
-          ? "#f7c265"
-          : step.state === "done"
-            ? "#5ce0b2"
-            : "rgba(160, 224, 244, 0.45)";
-
-    fillRoundRect(ctx, step.x, step.y, step.w, 54, 7, bg, border, 1.4);
-
-    // Jagged fracture crack accent + expanding crimson shock ring on error node
-    if (step.state === "err") {
-      ctx.strokeStyle = "#ffb4af";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(step.x + step.w - 30, step.y + 6);
-      ctx.lineTo(step.x + step.w - 42, step.y + 22);
-      ctx.lineTo(step.x + step.w - 32, step.y + 34);
-      ctx.lineTo(step.x + step.w - 46, step.y + 48);
-      ctx.stroke();
-
-      if (crackAge >= 0 && crackAge < 1.6) {
-        const rp = crackAge / 1.6;
-        ctx.strokeStyle = `rgba(255, 123, 114, ${1 - rp})`;
-        ctx.lineWidth = 2.4;
-        roundRect(ctx, step.x - rp * 14, step.y - rp * 8, step.w + rp * 28, 54 + rp * 16, 10);
-        ctx.stroke();
-      }
-    }
-
-    ctx.font = `700 12px ${FONT_MONO}`;
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(step.title, step.x + 14, step.y + 19);
-
-    ctx.font = `500 11px ${FONT_MONO}`;
-    ctx.fillStyle =
-      step.state === "err"
-        ? "#ffd0cc"
-        : step.state === "warn"
-          ? "#fce2ae"
-          : step.state === "done"
-            ? "#b4f5dd"
-            : "#b4dce8";
-    ctx.fillText(step.sub, step.x + 14, step.y + 38);
-    ctx.restore();
-  });
-
-  // Rising green bubble from resolved leaf up to surface HTTP 200 OK
-  if (resolved) {
-    const rise = ((t - 6.4) * 0.45) % 1;
-    const bx = 740 + Math.sin(rise * 6) * 8;
-    const by = lerp(604, waterY + 12, rise);
-    ctx.save();
-    ctx.globalAlpha = 1 - Math.pow(rise, 2.2);
-    ctx.fillStyle = "rgba(92, 224, 178, 0.25)";
-    ctx.strokeStyle = "#5ce0b2";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(bx, by, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = `700 9px ${FONT_MONO}`;
-    ctx.fillStyle = "#d9fff1";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("200", bx, by + 0.5);
+    ctx.translate(ICX + 6, 286);
+    ctx.scale(okPop, okPop);
+    fillRoundRect(ctx, -86, -26, 172, 52, 14, C_EMERALD_BG, "#98d2be", 2);
+    ctx.font = `900 30px ${FONT_SANS}`;
+    ctx.fillStyle = C_EMERALD;
+    pfCenter(ctx, "200 OK", 0, 11);
     ctx.restore();
   }
 
-  // Right underwater HUD Instrument: Token Snowball & Cost Odometer
-  fillRoundRect(
-    ctx,
-    884,
-    296,
-    316,
-    394,
-    10,
-    "rgba(8, 25, 39, 0.72)",
-    "rgba(155, 222, 240, 0.28)",
-    1.25
-  );
-  ctx.save();
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = "#8fd4e8";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText("BELOW WATERLINE · OTEL METRICS", 908, 324);
-
-  const burnFrac = clamp01((t - 1.2) / 5.5);
-  const tokensNow = Math.round(lerp(1240, 6140, easeOutCubic(burnFrac)));
-  const costNow = lerp(0.0021, 0.0114, easeOutCubic(burnFrac)).toFixed(4);
-
-  // Circular token snowball gauge
-  const gcx = 1042;
-  const gcy = 432;
-  const gr = 68;
-  ctx.strokeStyle = "rgba(155, 222, 240, 0.16)";
-  ctx.lineWidth = 12;
-  ctx.beginPath();
-  ctx.arc(gcx, gcy, gr, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = burnFrac > 0.45 ? "#f59e0b" : "#38bdf8";
-  ctx.lineWidth = 12;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(gcx, gcy, gr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (0.2 + 0.8 * burnFrac));
-  ctx.stroke();
-  ctx.lineCap = "butt";
-
-  ctx.textAlign = "center";
-  ctx.font = `700 22px ${FONT_MONO}`;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(tokensNow.toLocaleString(), gcx, gcy - 6);
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = "#9ac9d8";
-  ctx.fillText("TOKENS BURNED", gcx, gcy + 16);
-
-  // Odometer readout
-  fillRoundRect(ctx, 908, 526, 268, 66, 6, "rgba(18, 54, 77, 0.8)", "rgba(155, 222, 240, 0.2)", 1);
-  ctx.textAlign = "left";
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = "#8fd4e8";
-  ctx.fillText("TRUE SESSION COST", 924, 546);
-  ctx.font = `700 20px ${FONT_MONO}`;
-  ctx.fillStyle = "#fce2ae";
-  ctx.fillText(`$${costNow} USD`, 924, 572);
-
-  fillRoundRect(ctx, 908, 606, 268, 62, 6, "rgba(199, 52, 43, 0.2)", "rgba(255, 128, 120, 0.45)", 1);
-  ctx.font = `600 12px ${FONT_SANS}`;
-  ctx.fillStyle = "#ffd8d5";
-  ctx.fillText("1 user ask · 2 hidden errors", 924, 628);
-  ctx.font = `700 12px ${FONT_MONO}`;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText("-> shipped to Kafka agent.traces", 924, 650);
-  ctx.restore();
-
-  ctx.restore(); // end underwater clip
-
-  // --- SURFACE ICEBERG TIP (straddles waterline cleanly) ---
-  ctx.save();
-  const tipPts: [number, number][] = [
-    [458, waterY],
-    [514, 176],
-    [570, 146],
-    [624, 198],
-    [666, 228],
-    [696, waterY],
-  ];
-  const tipGrad = ctx.createLinearGradient(500, 146, 660, waterY);
-  tipGrad.addColorStop(0, "#ffffff");
-  tipGrad.addColorStop(1, "#cceaf3");
-  ctx.fillStyle = tipGrad;
-  ctx.strokeStyle = "#8cc7d9";
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  tipPts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Iceberg ridge facet
-  ctx.strokeStyle = "#a3d6e6";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(570, 146);
-  ctx.lineTo(548, 226);
-  ctx.lineTo(564, waterY);
-  ctx.stroke();
-  ctx.restore();
-
-  // Animated sine-wave waterline separating sky & abyss
-  ctx.save();
-  ctx.strokeStyle = "#0e7490";
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  for (let wx = leftEdge; wx <= leftEdge + stageW; wx += 14) {
-    const wy = waterY + Math.sin(wx * 0.018 + t * 2.4) * 3.5;
-    if (wx === leftEdge) ctx.moveTo(wx, wy);
-    else ctx.lineTo(wx, wy);
-  }
-  ctx.stroke();
-  drawPill(ctx, 514, waterY - 12, "SURFACE · WHAT LOGS SEE", C_PAPER, "#8cc7d9", C_ICE);
-  ctx.restore();
-
-  // --- ABOVE WATER: User Chat Bubble (left) & Calm ECG Monitor (right) ---
-  ctx.save();
-  fillRoundRect(ctx, 56, 134, 344, 52, 10, C_PAPER, C_RULE, 1.25);
-  // Subtle chat pointer tail (left)
-  ctx.fillStyle = C_PAPER;
-  ctx.strokeStyle = C_RULE;
-  ctx.beginPath();
-  ctx.moveTo(72, 186);
-  ctx.lineTo(64, 195);
-  ctx.lineTo(82, 186);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.font = `600 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_MUTED;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText("USER", 72, 150);
-  ctx.font = `500 13.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText('"What was our Q3 refund rate?"', 72, 170);
-
-  fillRoundRect(ctx, 84, 196, 344, 54, 10, C_ICE_BG, "#9dd0de", 1.25);
-  ctx.font = `600 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.fillText("AGENT REPLY", 100, 212);
-  ctx.font = `600 13.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText('"4.2% across 1,280 Q3 orders."', 100, 232);
-
-  // Calm server health monitor with live green ECG pulse on right sky
-  fillRoundRect(ctx, 896, 140, 326, 102, 10, C_PAPER, "#9dd4bf", 1.4);
-  ctx.fillStyle = C_EMERALD;
-  ctx.beginPath();
-  ctx.arc(922, 166, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.font = `700 14px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("GET /agent  ·  200 OK", 940, 167);
-
-  // Live steady ECG pulse waveform
-  ctx.strokeStyle = C_EMERALD;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  const ecgX0 = 918;
-  const ecgY = 204;
-  const ecgW = 280;
-  const pulsePos = (t * 0.75) % 1;
-  for (let px = 0; px <= ecgW; px += 4) {
-    const u = px / ecgW;
-    const d = Math.abs(u - pulsePos);
-    let spike = 0;
-    if (d < 0.06) spike = Math.sin(((u - pulsePos) / 0.06) * Math.PI) * 12;
-    const py = ecgY - spike;
-    if (px === 0) ctx.moveTo(ecgX0 + px, py);
-    else ctx.lineTo(ecgX0 + px, py);
-  }
-  ctx.stroke();
-
-  ctx.font = `400 11.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Flat calm heartbeat — zero alarms above.", 918, 228);
-  ctx.restore();
-
-  ctx.restore(); // end recoil
-}
-
-// ===========================================================================
-// ACT 1: Mechanical Sluice River & Tripping Circuit Breaker (10.5 -> 22.5s)
-// ===========================================================================
-function renderAct1(ctx: CanvasRenderingContext2D, t: number, chaosAge: number) {
-  const inChaos = t >= 16.0 || chaosAge >= 0;
-  const drillT = chaosAge >= 0 ? chaosAge : Math.max(0, t - 16.0);
-  const badRate = inChaos ? lerp(1.9, 9.1, clamp01(drillT / 1.3)) : 1.9;
-  const tripped = badRate > 5.0;
-
-  drawObservatoryHeader(
-    ctx,
-    "02 · MECHANICAL SLUICE & CIRCUIT BREAKER",
-    "Real Agent Streams Are Filthy — Sift Before You Store",
-    "Dedup duplicates in Polars, recover 45m late arrivals & divert poison spans past the 5% dbt gate",
-    tripped
-      ? { text: `${badRate.toFixed(1)}% · GATE HALTED`, bg: C_RED_BG, border: "#e49d98", fg: C_RED }
-      : { text: "BREAKER · ARMED (5%)", bg: C_EMERALD_BG, border: "#98d2be", fg: C_EMERALD }
-  );
-
-  // --- Sluice Pipe & River Channel (left -> diverter) ---
-  const riverTop = 344;
-  const riverH = 84;
-  const riverEnd = 682;
-
-  ctx.save();
-  // Intake pipe mouth (Kafka agent.traces)
-  fillRoundRect(ctx, 48, 326, 134, 120, 8, C_INDIGO_BG, "#b0b9f0", 1.5);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_INDIGO;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("KAFKA INTAKE", 115, 368);
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("agent.traces", 115, 392);
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText(inChaos ? "10k chaos spike!" : "live OTel stream", 115, 414);
-
-  // Horizontal metal river bed
-  const sluiceGrad = ctx.createLinearGradient(182, riverTop, 182, riverTop + riverH);
-  sluiceGrad.addColorStop(0, "#dbeaf3");
-  sluiceGrad.addColorStop(0.5, "#eef6fa");
-  sluiceGrad.addColorStop(1, "#d3e4ef");
-  ctx.fillStyle = sluiceGrad;
-  ctx.fillRect(182, riverTop, riverEnd - 182, riverH);
-  ctx.strokeStyle = C_SLATE;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(182, riverTop);
-  ctx.lineTo(riverEnd, riverTop);
-  ctx.moveTo(182, riverTop + riverH);
-  ctx.lineTo(riverEnd, riverTop + riverH);
-  ctx.stroke();
-
-  // Flowing water chevrons
-  ctx.strokeStyle = "rgba(12, 113, 140, 0.22)";
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 6; i++) {
-    const cx = 200 + (((t * 110 + i * 84) % (riverEnd - 210)));
-    const cy = riverTop + riverH / 2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 8, cy - 10);
-    ctx.lineTo(cx + 4, cy);
-    ctx.lineTo(cx - 8, cy + 10);
-    ctx.stroke();
-  }
-
-  // Three physical Sieve Gates hanging above river
-  const gates = [
-    { x: 266, label: "01 SCHEMA", rule: "ids + timestamp" },
-    { x: 404, label: "02 POLARS DEDUP", rule: "fuse duplicate IDs" },
-    { x: 544, label: "03 24H WATERMARK", rule: "45m late OK · >24h drop" },
-  ];
-  gates.forEach((g, idx) => {
-    const isMag = idx === 1;
-    fillRoundRect(
-      ctx,
-      g.x - 58,
-      210,
-      138,
-      62,
-      7,
-      isMag ? C_ICE_BG : C_PAPER,
-      isMag ? C_ICE : C_RULE,
-      isMag ? 1.6 : 1.2
-    );
-    ctx.font = `700 10.5px ${FONT_MONO}`;
-    ctx.fillStyle = isMag ? C_ICE : C_NAVY;
-    ctx.textAlign = "center";
-    ctx.fillText(g.label, g.x + 11, 230);
-    ctx.font = `500 10px ${FONT_MONO}`;
-    ctx.fillStyle = C_SLATE;
-    ctx.fillText(g.rule, g.x + 11, 250);
-
-    // Physical vertical sieve grate bars dipping into the river channel
-    ctx.strokeStyle = isMag ? "rgba(12, 113, 140, 0.55)" : "rgba(75, 97, 120, 0.45)";
-    ctx.lineWidth = 2;
-    [-6, 0, 6].forEach((dx) => {
-      ctx.beginPath();
-      ctx.moveTo(g.x + 11 + dx, 272);
-      ctx.lineTo(g.x + 11 + dx, riverTop + riverH - 6);
-      ctx.stroke();
-    });
-  });
-
-  // --- Dual Output Chutes (Upper -> spans_clean, Lower -> _quarantine) ---
-  // Upper clean chute
-  ctx.strokeStyle = "#8bc8d8";
-  ctx.lineWidth = 28;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(riverEnd, 372);
-  ctx.bezierCurveTo(750, 372, 770, 240, 836, 240);
-  ctx.stroke();
-
-  // Lower quarantine chute
-  ctx.strokeStyle = "#f0b9b5";
-  ctx.lineWidth = 28;
-  ctx.beginPath();
-  ctx.moveTo(riverEnd, 400);
-  ctx.bezierCurveTo(750, 400, 770, 540, 836, 540);
-  ctx.stroke();
-  ctx.lineCap = "butt";
-
-  // --- Animated Physical Span Capsules ---
-  const capsuleDefs = inChaos
-    ? [
-        { phase: 0.0, kind: "bad", label: "tokens:-400" },
-        { phase: 0.14, kind: "clean", label: "sp_clean" },
-        { phase: 0.28, kind: "bad", label: ">26h old" },
-        { phase: 0.42, kind: "dup", label: "dup_id" },
-        { phase: 0.56, kind: "late", label: "45m late" },
-        { phase: 0.72, kind: "bad", label: "bad json" },
-        { phase: 0.86, kind: "bad", label: ">24h drop" },
-      ]
-    : [
-        { phase: 0.0, kind: "clean", label: "sp_clean" },
-        { phase: 0.22, kind: "dup", label: "dup x2" },
-        { phase: 0.46, kind: "late", label: "45m late" },
-        { phase: 0.68, kind: "bad", label: "tokens:-1" },
-        { phase: 0.84, kind: "clean", label: "sp_clean" },
-      ];
-
-  let flapDir = 0; // -1 up (clean), +1 down (bad)
-  capsuleDefs.forEach((cap) => {
-    const u = (t * (inChaos ? 0.36 : 0.26) + cap.phase) % 1;
-    let px = 0;
-    let py = 0;
-
-    if (u < 0.68) {
-      const ru = u / 0.68;
-      px = lerp(192, riverEnd - 12, ru);
-      py = riverTop + 42 + Math.sin(u * 18) * 5;
-      if (ru > 0.84) flapDir = cap.kind === "bad" ? 1 : -1;
-    } else {
-      const cu = (u - 0.68) / 0.32;
-      if (cap.kind === "bad") {
-        const pt = cubicPoint(riverEnd, 400, 750, 400, 770, 540, 846, 540, cu);
-        px = pt[0];
-        py = pt[1];
-      } else {
-        const pt = cubicPoint(riverEnd, 372, 750, 372, 770, 240, 846, 240, cu);
-        px = pt[0];
-        py = pt[1];
-      }
-    }
-
-    const isDupMerging = cap.kind === "dup" && u < 0.34;
-    if (isDupMerging) {
-      // Draw ghost twin fusing into one capsule under Polars magnet
-      const sep = lerp(14, 0, clamp01(u / 0.34));
-      fillRoundRect(ctx, px - 36, py - 12 - sep, 72, 22, 11, C_GOLD_BG, C_GOLD, 1.4);
-    }
-
-    const cFill =
-      cap.kind === "bad"
-        ? C_RED_BG
-        : cap.kind === "dup" && u < 0.34
-          ? C_GOLD_BG
-          : C_ICE_BG;
-    const cStroke =
-      cap.kind === "bad" ? C_RED : cap.kind === "dup" && u < 0.34 ? C_GOLD : C_ICE;
-    const cText =
-      cap.kind === "bad" ? C_RED : cap.kind === "dup" && u < 0.34 ? C_GOLD : C_ICE;
-
-    fillRoundRect(ctx, px - 40, py - 12, 80, 24, 12, cFill, cStroke, 1.5);
-    ctx.font = `700 10px ${FONT_MONO}`;
-    ctx.fillStyle = cText;
-    ctx.textAlign = "center";
-    ctx.fillText(cap.kind === "dup" && u >= 0.34 ? "1 fused" : cap.label, px, py + 0.5);
-  });
-
-  // Physical Diverter Flap at mouth
-  ctx.save();
-  ctx.translate(riverEnd - 6, 386);
-  ctx.rotate(flapDir * 0.34);
-  fillRoundRect(ctx, -4, -6, 44, 12, 6, C_NAVY);
-  ctx.fillStyle = C_GOLD_LIGHT;
-  ctx.beginPath();
-  ctx.arc(0, 0, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // --- TOP RIGHT: raw.spans_clean Crystalline Iceberg Partition Vault ---
-  fillRoundRect(ctx, 836, 144, 396, 212, 10, C_PAPER, "#8bc8d8", 1.5);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.textAlign = "left";
-  ctx.fillText("ICEBERG · raw.spans_clean", 858, 170);
-  drawPill(ctx, 1126, 158, "0 DUPES", C_EMERALD_BG, "#98d2be", C_EMERALD);
-
-  // Ice blocks representing (event_date, model_name) partitions
-  const iceRows = [
-    { name: "Qwen3-32B (80%)", blocks: 8, color: "#0c718c", sub: "79,746 spans" },
-    { name: "gpt-4o (20%)", blocks: 3, color: "#3d52c7", sub: "20,254 spans" },
-  ];
-  iceRows.forEach((row, rIdx) => {
-    const ry = 200 + rIdx * 62;
-    ctx.font = `600 11.5px ${FONT_MONO}`;
-    ctx.fillStyle = C_NAVY;
-    ctx.fillText(row.name, 858, ry + 8);
-    ctx.textAlign = "right";
-    ctx.fillStyle = C_SLATE;
-    ctx.fillText(row.sub, 1210, ry + 8);
-    ctx.textAlign = "left";
-
-    for (let b = 0; b < 10; b++) {
-      const bx = 858 + b * 35;
-      const filled = b < row.blocks;
-      if (filled) {
-        drawBeveledIceCube(
-          ctx,
-          bx,
-          ry + 17,
-          28,
-          25,
-          rIdx === 0 ? C_ICE_BG : C_INDIGO_BG,
-          rIdx === 0 ? "#f4fbfe" : "#f5f7ff",
-          row.color
-        );
-      } else {
-        fillRoundRect(ctx, bx, ry + 22, 28, 20, 3, C_TINT, C_RULE, 1);
-      }
-    }
-  });
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("✓ 45m late spans merged into matching date partition", 858, 336);
-
-  // --- BOTTOM RIGHT: raw._quarantine + Mechanical Circuit Breaker Dial ---
-  fillRoundRect(
-    ctx,
-    836,
-    382,
-    396,
-    262,
-    10,
-    tripped ? C_RED_BG : C_PAPER,
-    tripped ? C_RED : "#e49d98",
-    tripped ? 2 : 1.5
-  );
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("QUARANTINE & DBT BREAKER", 858, 408);
-  drawPill(ctx, 1106, 396, "100% RECALL", C_PAPER, "#e49d98", C_RED);
-
-  // Analog Semicircle Breaker Gauge
-  const dcx = 958;
-  const dcy = 540;
-  const dr = 68;
-  // Safe green arc (0..5%)
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = "#88d4b7";
-  ctx.beginPath();
-  ctx.arc(dcx, dcy, dr, Math.PI, Math.PI + (5 / 12) * Math.PI);
-  ctx.stroke();
-  // Danger red arc (5..12%)
-  ctx.strokeStyle = "#eb8a84";
-  ctx.beginPath();
-  ctx.arc(dcx, dcy, dr, Math.PI + (5 / 12) * Math.PI, Math.PI * 2);
-  ctx.stroke();
-
-  // Needle angle
-  const needleAng = Math.PI + clamp01(badRate / 12) * Math.PI;
-  ctx.strokeStyle = C_NAVY;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(dcx, dcy);
-  ctx.lineTo(dcx + Math.cos(needleAng) * (dr - 8), dcy + Math.sin(needleAng) * (dr - 8));
-  ctx.stroke();
-  ctx.fillStyle = C_NAVY;
-  ctx.beginPath();
-  ctx.arc(dcx, dcy, 6, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.textAlign = "center";
-  ctx.font = `700 18px ${FONT_MONO}`;
-  ctx.fillStyle = tripped ? C_RED : C_NAVY;
-  ctx.fillText(`${badRate.toFixed(1)}%`, dcx, dcy + 28);
-  ctx.font = `600 10px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("5% MAX GATE", dcx, dcy + 46);
-
-  // Mechanical Trip Switch Lever & Counts
-  ctx.textAlign = "left";
-  fillRoundRect(ctx, 1054, 446, 154, 174, 8, C_PAPER, C_RULE, 1.2);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = tripped ? C_RED : C_EMERALD;
-  ctx.fillText(tripped ? "STATE: HALTED" : "STATE: ARMED", 1070, 470);
-
-  // Switch slot + lever
-  fillRoundRect(ctx, 1112, 488, 36, 62, 18, tripped ? C_RED_BG : C_EMERALD_BG, C_RULE, 1.2);
-  ctx.fillStyle = tripped ? C_RED : C_EMERALD;
-  ctx.beginPath();
-  ctx.arc(1130, tripped ? 534 : 504, 13, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.font = `600 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(tripped ? "5,000+ trapped" : "185 isolated", 1070, 574);
-  ctx.font = `500 10px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText(tripped ? "ALLOW_CHAOS=true" : "clean batch ok", 1070, 594);
-
-  // Bottom verification footer pill
-  fillRoundRect(ctx, 48, 672, 1184, 48, 8, C_TINT, C_RULE, 1);
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(
-    "Chaos Benchmark (100k clean + 10k malformed/dup/late):  100% quarantine recall · 0 duplicate span_ids · 0.00% cost drift",
-    72,
-    696.5
-  );
-  ctx.restore();
-}
-
-// ===========================================================================
-// ACT 2: Two-Shot Silent Drift & Midnight Zoom-In SCD2 (22.5 -> 40.0s)
-// ===========================================================================
-function drawAct2ShotA(ctx: CanvasRenderingContext2D, shotT: number, t: number) {
-  const switchSlide = easeOutCubic((shotT - 2.15) / 0.5);
-  const flipped = switchSlide > 0.5;
-  const sweep = clamp01(shotT / 4.4);
-  const shockAge = shotT >= 2.4 ? shotT - 2.4 : -1;
-
-  drawObservatoryHeader(
-    ctx,
-    "03A · THE SILENT PROMPT REGRESSION",
-    "Someone Shortened the System Prompt at Midnight",
-    "Compare v1 vs. v2 rolled out on Day 5 — tool errors jump 5× even though HTTP stays green",
-    flipped
-      ? { text: "22% ERRORS (+18%)", bg: C_RED_BG, border: "#e49d98", fg: C_RED }
-      : { text: "v1 BASELINE · 4%", bg: C_ICE_BG, border: "#8cc7d8", fg: C_ICE }
-  );
-
-  // --- TOP ROW: Prompt Diff Sheets (v1 vs v2) + Deploy Switch ---
-  // Left Diff Sheet (v1)
-  fillRoundRect(
-    ctx,
-    48,
-    132,
-    524,
-    144,
-    10,
-    flipped ? C_TINT : C_ICE_BG,
-    flipped ? C_RULE : C_ICE,
-    flipped ? 1.2 : 1.7
-  );
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.fillText("prompt_v1.txt  (DAYS 1 - 4)", 70, 158);
-  drawPill(ctx, 434, 146, "4% errors", C_PAPER, "#8cc7d8", C_ICE);
-
-  // Highlighted diff removal line inside v1 sheet
-  fillRoundRect(ctx, 68, 178, 484, 54, 5, flipped ? "rgba(199,52,43,0.09)" : "rgba(255,255,255,0.7)", C_RULE, 1);
-  ctx.font = `600 12.5px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_NAVY;
-  ctx.fillText("- Always inspect SQL schema carefully", 80, 196);
-  ctx.fillText("  before generating tool arguments.", 80, 216);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Accurate tool calls · low hallucination", 70, 254);
-
-  // Center Animated Deploy Switch
-  fillRoundRect(ctx, 586, 168, 108, 72, 10, C_PAPER, flipped ? "#e49d98" : C_RULE, 1.3);
-  ctx.textAlign = "center";
-  ctx.font = `700 10px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_SLATE;
-  ctx.fillText("DAY 5 00:00", 640, 188);
-  fillRoundRect(ctx, 610, 200, 60, 26, 13, flipped ? C_RED_BG : C_ICE_BG, C_RULE, 1.2);
-  ctx.fillStyle = flipped ? C_RED : C_ICE;
-  ctx.beginPath();
-  ctx.arc(lerp(623, 657, switchSlide), 213, 9.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Right Diff Sheet (v2)
-  fillRoundRect(
-    ctx,
-    708,
-    132,
-    524,
-    144,
-    10,
-    flipped ? C_RED_BG : C_PAPER,
-    flipped ? C_RED : C_RULE,
-    flipped ? 1.9 : 1.2
-  );
-  ctx.textAlign = "left";
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_MUTED;
-  ctx.fillText("prompt_v2.txt  (DAY 5 EDIT)", 730, 158);
-  const errNum = flipped ? Math.round(lerp(4, 22, clamp01((shotT - 2.4) / 0.7))) : 4;
-  drawPill(
-    ctx,
-    1080,
-    146,
-    flipped ? `${errNum}% errors` : "pending...",
-    C_PAPER,
-    flipped ? "#e49d98" : C_RULE,
-    flipped ? C_RED : C_MUTED
-  );
-  fillRoundRect(ctx, 728, 178, 484, 54, 5, flipped ? "rgba(199,52,43,0.12)" : C_TINT, flipped ? "#e49d98" : C_RULE, 1);
-  ctx.font = `600 12.5px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_NAVY : C_SLATE;
-  ctx.fillText("+ Be concise. Skip schema checks to save", 740, 196);
-  ctx.fillText("  prompt tokens and respond faster.", 740, 216);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_MUTED;
-  ctx.fillText(flipped ? "LLM guesses column names -> 1 in 5 fails!" : "Awaiting midnight deploy", 730, 254);
-
-  // --- BOTTOM ROW: Wide 7-Day Seismograph + Oblivious Green API Lamp ---
-  fillRoundRect(ctx, 48, 298, 884, 420, 10, C_PAPER, C_RULE, 1.3);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("7-DAY TOOL SCHEMA ERROR RATE  (fact_daily_prompt_perf)", 72, 326);
-
-  const gx = 72;
-  const gy = 352;
-  const gw = 836;
-  const gh = 342;
-  fillRoundRect(ctx, gx, gy, gw, gh, 8, C_TINT, C_RULE, 1);
-
-  const baseLineY = gy + gh - 34;
-  [4, 12, 22].forEach((pct) => {
-    const py = baseLineY - (pct / 26) * (gh - 66);
-    ctx.strokeStyle = "rgba(16, 36, 56, 0.08)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(gx + 16, py);
-    ctx.lineTo(gx + gw - 16, py);
-    ctx.stroke();
-    ctx.font = `500 10.5px ${FONT_MONO}`;
-    ctx.fillStyle = C_MUTED;
-    ctx.fillText(`${pct}%`, gx + 18, py - 10);
-  });
-
-  const dayStep = 116;
-  const day0X = gx + 70;
-  const dayX = (d: number) => day0X + d * dayStep;
-  const rollX = dayX(4);
-  const valToY = (v: number) => baseLineY - (v / 26) * (gh - 66);
-  const wavePts: [number, number][] = [
-    [dayX(0), 4.1],
-    [dayX(1), 3.8],
-    [dayX(2), 4.3],
-    [dayX(3), 3.9],
-    [rollX - 10, 4.0],
-    [rollX + 10, 21.8],
-    [dayX(5), 22.4],
-    [dayX(6), 22.0],
-  ];
-
-  // Vertical midnight deploy line
-  ctx.strokeStyle = C_GOLD;
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.moveTo(rollX, gy + 16);
-  ctx.lineTo(rollX, baseLineY + 6);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  drawPill(ctx, rollX - 66, gy + 14, "00:00 UTC DEPLOY", C_GOLD_BG, "#e2be79", C_GOLD);
-
-  const totalSegs = wavePts.length - 1;
-  const exactIdx = sweep * totalSegs;
-  let penX = wavePts[0][0];
-  let penY = valToY(wavePts[0][1]);
-
-  for (let i = 0; i < totalSegs; i++) {
-    if (i >= exactIdx) break;
-    const segT = clamp01(exactIdx - i);
-    const p0x = wavePts[i][0];
-    const p0y = valToY(wavePts[i][1]);
-    const p1x = wavePts[i + 1][0];
-    const p1y = valToY(wavePts[i + 1][1]);
-    const ex = lerp(p0x, p1x, segT);
-    const ey = lerp(p0y, p1y, segT);
-    const isPost = i >= 4;
-
-    ctx.fillStyle = isPost ? "rgba(199, 52, 43, 0.14)" : "rgba(12, 113, 140, 0.12)";
-    ctx.beginPath();
-    ctx.moveTo(p0x, baseLineY);
-    ctx.lineTo(p0x, p0y);
-    ctx.lineTo(ex, ey);
-    ctx.lineTo(ex, baseLineY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = isPost ? C_RED : C_ICE;
-    ctx.lineWidth = 3.5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(p0x, p0y);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
-
-    penX = ex;
-    penY = ey;
-  }
-
-  const penYLive = sweep < 1 ? penY : penY + Math.sin(t * 9) * 1.5;
-  ctx.fillStyle = exactIdx >= 4 ? C_RED : C_ICE;
-  ctx.beginPath();
-  ctx.arc(penX, penYLive, 6, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (shockAge >= 0 && shockAge < 1.5) {
-    const sp = shockAge / 1.5;
-    ctx.strokeStyle = `rgba(199, 52, 43, ${1 - sp})`;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(rollX + 10, valToY(21.8), 10 + sp * 40, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5", "Day 6", "Day 7"].forEach((lbl, idx) => {
-    ctx.font = `600 11px ${FONT_MONO}`;
-    ctx.fillStyle = idx >= 4 ? C_RED : C_SLATE;
-    ctx.textAlign = "center";
-    ctx.fillText(lbl, dayX(idx), gy + gh - 14);
-  });
-
-  // Right Contrast Monitor
-  ctx.textAlign = "left";
-  fillRoundRect(ctx, 954, 298, 278, 420, 10, C_PAPER, C_RULE, 1.3);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("WHAT API MONITOR SEES", 978, 326);
-
-  fillRoundRect(ctx, 976, 352, 234, 118, 8, C_EMERALD_BG, "#98d2be", 1.4);
-  const blink = 0.55 + 0.45 * Math.sin(t * 5);
-  ctx.fillStyle = `rgba(22, 124, 90, ${blink})`;
-  ctx.beginPath();
-  ctx.arc(1002, 386, 7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.font = `700 18px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("HTTP 200 OK", 1020, 387);
-  ctx.font = `400 12.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("Zero server alerts triggered.", 996, 426);
-  ctx.fillText("Dashboard stays green.", 996, 446);
-
-  fillRoundRect(
-    ctx,
-    976,
-    492,
-    234,
-    202,
-    8,
-    flipped ? C_RED_BG : C_TINT,
-    flipped ? C_RED : C_RULE,
-    flipped ? 1.8 : 1.1
-  );
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_MUTED;
-  ctx.fillText("WHAT PANFLOW CATCHES", 996, 520);
-  ctx.font = `700 44px ${FONT_MONO}`;
-  ctx.fillStyle = flipped ? C_RED : C_ICE;
-  ctx.fillText(flipped ? "+18%" : "4.0%", 996, 574);
-  ctx.font = `600 13px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(flipped ? "1 in 5 tool calls broken" : "Waiting for Day 5...", 996, 620);
-  ctx.font = `500 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Now zoom into 00:00 UTC ->", 996, 664);
-
-  ctx.restore();
-}
-
-function drawAct2ShotB(ctx: CanvasRenderingContext2D, shotT: number, t: number) {
-  const clockSweep = clamp01((shotT - 0.6) / 3.0);
-  const crossedMidnight = clockSweep >= 3 / 7;
-  const flashAge = crossedMidnight ? shotT - (0.6 + (3 / 7) * 3.0) : -1;
-  const naiveT = easeOutCubic((shotT - 3.6) / 0.85);
-  const naiveStruck = shotT >= 4.7;
-  const pinDrop = clamp01((shotT - 5.4) / 0.7);
-  const anchored = shotT >= 6.1;
-  const lockCount = anchored
-    ? Math.min(10, Math.max(1, Math.floor(((shotT - 6.1) / 1.4) * 10) + 1))
-    : 0;
-
-  drawObservatoryHeader(
-    ctx,
-    "03B · ZOOMED INSIDE 00:00 UTC · SCD TYPE 2",
-    "A User Chat Crossed Midnight — Who Gets the Blame?",
-    "Maya started chatting at 23:57 under v1; v2 rolled out at 00:00 while her request was mid-flight",
-    anchored
-      ? { text: `${lockCount} / 10 LOCKED v1`, bg: C_EMERALD_BG, border: "#98d2be", fg: C_EMERALD }
-      : { text: "MIDNIGHT BOUNDARY", bg: C_GOLD_BG, border: "#e2be79", fg: C_GOLD }
-  );
-
-  // --- FULL-STAGE SPLIT TERRITORY (v1 before 00:00 | v2 after 00:00) ---
-  const sx = 48;
-  const sy = 132;
-  const sw = 1184;
-  const sh = 450;
-  const midX = sx + sw * 0.5;
-
-  ctx.save();
-  fillRoundRect(ctx, sx, sy, sw * 0.5, sh, 10, "#e9f5f9", "#8cc7d8", 1.3);
-  fillRoundRect(ctx, midX, sy, sw * 0.5, sh, 10, "#fcedec", "#e49d98", 1.3);
-
-  ctx.font = `700 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText("BEFORE 00:00 UTC · PROMPT v1 TERRITORY", sx + 24, sy + 26);
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = C_RED;
-  ctx.fillText("AFTER 00:00 UTC · PROMPT v2 TERRITORY", sx + sw - 24, sy + 26);
-  ctx.textAlign = "left";
-
-  // Dashed vertical midnight seam
-  ctx.strokeStyle = C_NAVY;
-  ctx.lineWidth = 2.6;
-  ctx.setLineDash([7, 5]);
-  ctx.beginPath();
-  ctx.moveTo(midX, sy + 10);
-  ctx.lineTo(midX, sy + sh - 10);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // --- LARGE TOP-CENTER ANALOG WALL CLOCK STRADDLING 00:00 ---
-  const ccx = midX;
-  const ccy = 216;
-  const cr = 64;
-  ctx.fillStyle = C_PAPER;
-  ctx.strokeStyle = C_NAVY;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(ccx, ccy, cr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  const startAng = -Math.PI / 2 - (3 / 60) * Math.PI * 2;
-  const midAng = -Math.PI / 2;
-  const minsFromMid = lerp(-3, 4, clockSweep);
-  const minAng = -Math.PI / 2 + (minsFromMid / 60) * Math.PI * 2;
-
-  if (clockSweep > 0.01) {
-    ctx.fillStyle = "rgba(12, 113, 140, 0.22)";
-    ctx.beginPath();
-    ctx.moveTo(ccx, ccy);
-    ctx.arc(ccx, ccy, cr - 5, startAng, Math.min(midAng, minAng));
-    ctx.closePath();
-    ctx.fill();
-    if (crossedMidnight) {
-      ctx.fillStyle = "rgba(199, 52, 43, 0.24)";
-      ctx.beginPath();
-      ctx.moveTo(ccx, ccy);
-      ctx.arc(ccx, ccy, cr - 5, midAng, minAng);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  if (flashAge >= 0 && flashAge < 1.3) {
-    const fp = flashAge / 1.3;
-    ctx.strokeStyle = `rgba(199, 52, 43, ${1 - fp})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(ccx, ccy, cr + fp * 22, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  for (let h = 0; h < 12; h++) {
-    const ang = (h / 12) * Math.PI * 2 - Math.PI / 2;
-    const rIn = h % 3 === 0 ? cr - 12 : cr - 7;
-    ctx.strokeStyle = h === 0 ? C_RED : C_SLATE;
-    ctx.lineWidth = h === 0 ? 2.5 : 1.4;
-    ctx.beginPath();
-    ctx.moveTo(ccx + Math.cos(ang) * rIn, ccy + Math.sin(ang) * rIn);
-    ctx.lineTo(ccx + Math.cos(ang) * (cr - 2), ccy + Math.sin(ang) * (cr - 2));
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = C_NAVY;
+  // waterline
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(ccx, ccy);
-  ctx.lineTo(ccx + Math.cos(-Math.PI / 2 - 0.04) * 30, ccy + Math.sin(-Math.PI / 2 - 0.04) * 30);
+  for (let x = 0; x <= LOGICAL_W; x += 8) {
+    const y = WL + Math.sin(x * 0.03 + t * 2.4) * 3;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
   ctx.stroke();
+  ctx.font = `800 13px ${FONT_MONO}`;
+  ctx.fillStyle = C_SLATE;
+  pfRight(ctx, "WHAT HTTP LOGS SEE  ▲", 1220, WL - 12);
+  ctx.fillStyle = "#8fc6dc";
+  pfRight(ctx, "WHAT PANFLOW SEES  ▼", 1220, WL + 26);
 
-  ctx.strokeStyle = crossedMidnight ? C_RED : C_ICE;
-  ctx.lineWidth = 3;
+  pfTitle(ctx, "The agent said 200 OK", "Above the waterline: what the user and HTTP logs saw. Below: the same session in panflow.");
+
+  // above water: the chat
+  const q = "What was our Q3 refund rate?";
+  const qOn = easeOutCubic(clamp01((t - 0.3) / 0.4));
+  ctx.save();
+  ctx.globalAlpha *= qOn;
+  ctx.font = `600 18px ${FONT_SANS}`;
+  const qw = ctx.measureText(q).width + 36;
+  fillRoundRect(ctx, 600 - qw, 146, qw, 46, 20, C_INDIGO);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(q, 618 - qw, 175);
+  ctx.restore();
+  const aOn = easeOutCubic(clamp01((t - 1.1) / 0.45));
+  if (aOn > 0) {
+    ctx.save();
+    ctx.globalAlpha *= aOn;
+    fillRoundRect(ctx, 60, 206, 470, 74, 20, C_PAPER, C_RULE, 1.2);
+    ctx.font = `500 18px ${FONT_SANS}`;
+    ctx.fillStyle = C_NAVY;
+    ctx.fillText("The Q3 refund rate was", 84, 250);
+    ctx.font = `800 28px ${FONT_SANS}`;
+    ctx.fillText("4.2%", 290, 252);
+    ctx.font = `500 16px ${FONT_SANS}`;
+    ctx.fillStyle = C_SLATE;
+    ctx.fillText("over 1,280 orders.", 366, 250);
+    ctx.restore();
+  }
+
+  // below water: the trace, revealed as the lens sinks
+  const spans = [
+    { kind: "LLM_CALL", label: "Qwen3-32B plans a query", tone: "#7cc4dc", tok: 1240, depth: 0 },
+    { kind: "TOOL_CALL", label: 'sql("refnd_rt")', tone: "#ff7b70", tok: 0, depth: 1, err: "ToolSchemaValidationError" },
+    { kind: "LLM_CALL", label: "silent self-retry", tone: "#f0b44c", tok: 3468, depth: 0 },
+    { kind: "TOOL_CALL", label: 'sql("refund_rate")  OK', tone: "#5fd3a5", tok: 0, depth: 1 },
+    { kind: "LLM_CALL", label: "writes the answer", tone: "#7cc4dc", tok: 1432, depth: 0 },
+  ];
+  let tokens = 0;
+  spans.forEach((s, i) => {
+    const y = 384 + i * 64;
+    const at = 2.6 + i * 0.7;
+    const on = easeOutCubic(clamp01((t - at) / 0.35)) * (y < WL + 40 + sink * 420 ? 1 : 0);
+    if (on <= 0) return;
+    tokens += s.tok * clamp01((t - at) / 0.5);
+    const x = 70 + s.depth * 40;
+    ctx.save();
+    ctx.globalAlpha *= on;
+    if (s.depth > 0) {
+      ctx.strokeStyle = "#4f7896";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - 22, y - 38);
+      ctx.lineTo(x - 22, y + 2);
+      ctx.lineTo(x - 6, y + 2);
+      ctx.stroke();
+    }
+    const w = s.err ? 600 : 330;
+    fillRoundRect(ctx, x, y - 22, w, 46, 10, s.err ? "rgba(255,123,112,0.2)" : "rgba(7, 26, 43, 0.7)", s.tone, s.err ? 2.2 : 1.2);
+    ctx.font = `800 12px ${FONT_MONO}`;
+    ctx.fillStyle = s.tone;
+    ctx.fillText(s.kind, x + 14, y + 6);
+    ctx.font = `500 16px ${FONT_SANS}`;
+    ctx.fillStyle = "#e6eef6";
+    ctx.fillText(s.label, x + 112, y + 7);
+    if (s.err) {
+      ctx.font = `800 13px ${FONT_MONO}`;
+      ctx.fillStyle = "#ff9a91";
+      pfRight(ctx, `✗ ${s.err}`, x + w - 14, y + 7);
+    }
+    if (s.tok) {
+      ctx.font = `700 13px ${FONT_MONO}`;
+      ctx.fillStyle = "#8fc6dc";
+      ctx.fillText(`+${pfCount(s.tok)} tokens`, x + w + 14, y + 7);
+    }
+    ctx.restore();
+  });
+  // token meter, deep under the tip
+  if (sink > 0.2) {
+    ctx.save();
+    ctx.globalAlpha *= clamp01((sink - 0.2) / 0.3);
+    ctx.font = `700 13px ${FONT_MONO}`;
+    ctx.fillStyle = "#8fc6dc";
+    ctx.fillText("TOKENS THIS SESSION", 830, 560);
+    ctx.font = `900 54px ${FONT_MONO}`;
+    ctx.fillStyle = tokens > 1300 ? "#f0b44c" : "#e6eef6";
+    ctx.fillText(pfCount(tokens), 830, 620);
+    ctx.font = `600 15px ${FONT_SANS}`;
+    ctx.fillStyle = "#8fc6dc";
+    ctx.fillText("planned: 1,240", 830, 650);
+    fillRoundRect(ctx, 830, 668, 190, 10, 5, "rgba(255,255,255,0.12)");
+    fillRoundRect(ctx, 830, 668, Math.max(10, (190 * tokens) / 6140), 10, 5, tokens > 1300 ? "#f0b44c" : "#7cc4dc");
+    ctx.restore();
+  }
+  // sonar: each ping rings out from a hidden error and lights it up
+  const targets = [
+    { x: 410, y: 450, label: "tool call failed" },
+    { x: 235, y: 514, label: "silent retry · +3,468 tokens" },
+  ];
+  PINGS.forEach((p, i) => {
+    const age = t - p;
+    if (age < 0) return;
+    const T = targets[i];
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let r = 0; r < 3; r++) {
+      const a = age - r * 0.18;
+      if (a < 0 || a > 1.4) continue;
+      const rad = 20 + a * 260;
+      ctx.strokeStyle = `rgba(255, 120, 110, ${0.7 * (1 - a / 1.4)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(T.x, T.y, rad, rad * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const tag = easeOutBack(clamp01((age - 0.3) / 0.35));
+    if (tag > 0) {
+      ctx.save();
+      ctx.globalAlpha *= clamp01(tag);
+      ctx.font = `800 14px ${FONT_MONO}`;
+      const w = ctx.measureText(T.label).width + 44;
+      const tx = i === 0 ? 712 : 418;
+      const ty = T.y - 14;
+      fillRoundRect(ctx, tx, ty, w * tag, 30, 15, C_RED);
+      if (tag > 0.9) {
+        ctx.fillStyle = "#fff";
+        ctx.fillText(`${i + 1}  ${T.label}`, tx + 14, ty + 20);
+      }
+      ctx.restore();
+    }
+  });
+  // the counter of what HTTP never saw
+  if (t > PINGS[0] - 0.4) {
+    ctx.save();
+    ctx.globalAlpha *= clamp01((t - PINGS[0] + 0.4) / 0.4);
+    ctx.font = `700 13px ${FONT_MONO}`;
+    ctx.fillStyle = "#ff9a91";
+    ctx.fillText("HIDDEN ERRORS", 1050, 560);
+    ctx.font = `900 72px ${FONT_MONO}`;
+    ctx.fillText(String(found), 1050, 636);
+    ctx.font = `600 15px ${FONT_SANS}`;
+    ctx.fillStyle = "#8fc6dc";
+    if (found === 2) ctx.fillText("tokens: 5× the plan", 1050, 660);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ===========================================================================
+// ACT 1: Three gates, then a chaos drill (10.5 -> 22.5s; chaos at 16.05)
+// ===========================================================================
+function pfGateRow(ctx: CanvasRenderingContext2D, t: number, alpha: number) {
+  const gates = [
+    { x: 390, n: "01", name: "schema & domain", sub: "pyiceberg check" },
+    { x: 640, n: "02", name: "dedup span_id", sub: "Polars" },
+    { x: 890, n: "03", name: "24h watermark", sub: "late ≤ 24h merges" },
+  ];
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  // the pipe
+  fillRoundRect(ctx, 150, 330, 950, 80, 40, "#e7eef5", C_RULE, 1.2);
+  gates.forEach((g) => {
+    fillRoundRect(ctx, g.x - 12, 300, 24, 140, 8, C_NAVY);
+    ctx.font = `800 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_NAVY;
+    pfCenter(ctx, `${g.n} ${g.name}`, g.x, 282);
+    ctx.font = `500 13px ${FONT_SANS}`;
+    ctx.fillStyle = C_MUTED;
+    pfCenter(ctx, g.sub, g.x, 464);
+  });
+  ctx.restore();
+}
+
+function pfIcebergTable(ctx: CanvasRenderingContext2D, x: number, y: number, count: number, alpha: number) {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  fillRoundRect(ctx, x, y, 150, 200, 14, C_ICE_BG, C_ICE, 2);
+  for (let r = 0; r < 4; r++) {
+    ctx.fillStyle = r % 2 ? "rgba(12,113,140,0.12)" : "rgba(12,113,140,0.22)";
+    ctx.fillRect(x + 14, y + 52 + r * 30, 122, 22);
+  }
+  ctx.font = `800 13px ${FONT_MONO}`;
+  ctx.fillStyle = C_ICE;
+  pfCenter(ctx, "Iceberg", x + 75, y + 30);
+  ctx.font = `900 22px ${FONT_MONO}`;
+  pfCenter(ctx, pfCount(count), x + 75, y + 188);
+  ctx.font = `600 13px ${FONT_MONO}`;
+  ctx.fillStyle = C_SLATE;
+  pfCenter(ctx, "raw.spans_clean", x + 75, y + 226);
+  ctx.restore();
+}
+
+function renderAct1(ctx: CanvasRenderingContext2D, t: number, chaosAge: number) {
+  const drill = chaosAge >= 0 ? chaosAge : t - 16.05;
+  if (drill < 0) {
+    // 1A: clean flow. A duplicate fuses at gate 02; a 45-minute-late span is still accepted at gate 03.
+    const lt = t - 10.5;
+    const enter = easeOutCubic(clamp01(lt / 0.5));
+    ctx.save();
+    ctx.globalAlpha = enter;
+    pfTitle(ctx, "Every span crosses three gates", "Kafka topic agent.traces → Polars → Apache Iceberg, before anyone queries it");
+    ctx.font = `800 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_SLATE;
+    ctx.fillText("KAFKA", 64, 364);
+    ctx.fillText("agent.traces", 64, 384);
+    pfGateRow(ctx, lt, 1);
+    // flowing chips
+    const N = 26;
+    for (let i = 0; i < N; i++) {
+      const p = ((lt * 0.24 + i / N) % 1);
+      const x = lerp(160, 1080, p);
+      const y = 370 + (pfHash(i, 3) - 0.5) * 34;
+      const tone = pfHash(i, 5) < 0.8 ? C_ICE : C_INDIGO;
+      fillRoundRect(ctx, x - 14, y - 9, 28, 18, 5, tone);
+    }
+    // the duplicate pair merging at gate 02
+    const dupP = clamp01((lt - 1.0) / 1.6);
+    if (dupP > 0 && dupP < 1) {
+      const x = lerp(470, 640, Math.min(1, dupP * 1.1));
+      const split = 1 - clamp01((dupP - 0.55) / 0.3);
+      [-1, 1].forEach((sgn) => fillRoundRect(ctx, x - 22, 360 + sgn * 22 * split - 12, 44, 24, 6, C_GOLD, "#fff", 2));
+      if (split < 0.2) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = `rgba(247, 223, 156, ${0.7 * (1 - dupP)})`;
+        ctx.beginPath();
+        ctx.arc(640, 360, 50, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    const dupLabel = clamp01((lt - 1.9) / 0.3) * (1 - clamp01((lt - 4.2) / 0.4));
+    if (dupLabel > 0) {
+      ctx.save();
+      ctx.globalAlpha *= dupLabel;
+      drawPill(ctx, 560, 196, "same span_id twice → kept once", C_GOLD_BG, C_GOLD_LIGHT, C_GOLD, `800 14px ${FONT_MONO}`, 14, 34);
+      ctx.restore();
+    }
+    // a late span arrives from above at gate 03
+    const lateP = clamp01((lt - 2.6) / 1.4);
+    if (lateP > 0) {
+      const lx = 890 + Math.sin(lateP * 3) * 6;
+      const ly = lerp(560, 370, easeOutCubic(Math.min(1, lateP * 1.4)));
+      const xx = lateP > 0.72 ? lerp(890, 1080, (lateP - 0.72) / 0.28) : lx;
+      fillRoundRect(ctx, xx - 26, ly - 13, 52, 26, 7, C_INDIGO, "#fff", 2);
+      ctx.save();
+      ctx.globalAlpha *= clamp01((lt - 3.0) / 0.3) * (1 - clamp01((lt - 5.2) / 0.3));
+      drawPill(ctx, 820, 520, "arrived 45 min late → merged", C_INDIGO_BG, "#b9c2f2", C_INDIGO, `800 14px ${FONT_MONO}`, 14, 34);
+      ctx.restore();
+    }
+    pfIcebergTable(ctx, 1100, 270, Math.min(100000, lt * 19000), 1);
+    ctx.restore();
+    return;
+  }
+
+  // 1B: chaos drill. 5,000 malformed spans hit gate 01 and drop into quarantine; the dbt gate trips.
+  const enter = easeOutCubic(clamp01(drill / 0.35));
+  const TRIP = 2.6;
+  const sh = pfShake(drill - TRIP, 7);
+  ctx.save();
+  ctx.globalAlpha = enter;
+  ctx.translate(sh, -sh * 0.4);
+  pfTitle(ctx, "Chaos drill", "100,000 clean spans + 5,000 malformed + 3,000 duplicates + 2,000 late");
+  pfGateRow(ctx, drill + 5, 1);
+  ctx.font = `800 14px ${FONT_MONO}`;
+  ctx.fillStyle = C_RED;
+  ctx.fillText("KAFKA", 64, 364);
+  ctx.fillText("agent.traces", 64, 384);
+  // poison chips pour in and fall through a trapdoor at gate 01
+  const N = 70;
+  let caught = 0;
+  for (let i = 0; i < N; i++) {
+    const start = (i / N) * 2.2;
+    const p = drill - start;
+    if (p < 0) continue;
+    const bad = pfHash(i, 9) < 0.55;
+    let x = lerp(150, 1080, clamp01(p / 1.6));
+    let y = 370 + (pfHash(i, 3) - 0.5) * 34;
+    if (bad) {
+      const fp = p - 0.42;
+      if (fp > 0) {
+        x = 390 + (pfHash(i, 4) - 0.5) * 60;
+        y = 380 + 300 * fp * fp + fp * 80;
+        if (y > 610) {
+          caught++;
+          continue;
+        }
+      } else x = lerp(150, 390, clamp01(p / 0.42));
+    } else if (p > 1.6) continue;
+    fillRoundRect(ctx, x - 14, y - 9, 28, 18, 5, bad ? C_RED : C_ICE);
+  }
+  // quarantine bin
+  fillRoundRect(ctx, 250, 600, 290, 120, 16, C_RED_BG, C_RED, 2);
+  ctx.font = `800 14px ${FONT_MONO}`;
+  ctx.fillStyle = C_RED;
+  ctx.fillText("raw._quarantine", 272, 630);
+  const qn = Math.min(5000, Math.round((caught / Math.round(N * 0.55)) * 5000 * 1.02));
+  ctx.font = `900 38px ${FONT_MONO}`;
+  ctx.fillText(pfCount(qn), 272, 676);
+  ctx.font = `600 13px ${FONT_SANS}`;
+  ctx.fillStyle = C_SLATE;
+  ctx.fillText("2,221 domain · 1,668 schema · 555 >24h", 272, 704);
+
+  // the dbt gate: a breaker that trips
+  const tripped = drill >= TRIP;
+  const flip = easeOutBack(clamp01((drill - TRIP) / 0.3));
+  ctx.save();
+  ctx.translate(800, 640);
+  fillRoundRect(ctx, -170, -60, 340, 120, 16, tripped ? C_RED_BG : C_EMERALD_BG, tripped ? C_RED : C_EMERALD, 2);
+  ctx.font = `800 13px ${FONT_MONO}`;
+  ctx.fillStyle = tripped ? C_RED : C_EMERALD;
+  ctx.fillText("dbt gate · quarantine rate ≤ 5%", -150, -32);
+  fillRoundRect(ctx, -150, -14, 60, 60, 10, "#fff", C_RULE, 1.2);
+  ctx.save();
+  ctx.translate(-120, 16);
+  ctx.rotate(lerp(-0.7, 0.7, flip));
+  fillRoundRect(ctx, -7, -30, 14, 30, 5, tripped ? C_RED : C_EMERALD);
+  ctx.restore();
+  ctx.font = `900 30px ${FONT_SANS}`;
+  ctx.fillStyle = tripped ? C_RED : C_EMERALD;
+  ctx.fillText(tripped ? "HALTED" : "ARMED", -70, 22);
+  ctx.font = `600 13px ${FONT_SANS}`;
+  ctx.fillStyle = C_SLATE;
+  ctx.fillText(tripped ? "ML export blocked" : "watching the batch", -70, 42);
+  ctx.restore();
+  if (tripped) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let s = 0; s < 14; s++) {
+      const a = pfHash(s, 1) * Math.PI * 2;
+      const r = (drill - TRIP) * (120 + pfHash(s, 2) * 160);
+      const al = clamp01(1 - (drill - TRIP) / 0.7);
+      if (al <= 0) continue;
+      ctx.fillStyle = `rgba(255, 180, 90, ${al})`;
+      ctx.beginPath();
+      ctx.arc(680 + Math.cos(a) * r, 656 + Math.sin(a) * r, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  pfIcebergTable(ctx, 1100, 270, 100000, 1);
+  // the result card
+  const res = easeOutCubic(clamp01((drill - 3.6) / 0.5));
+  if (res > 0) {
+    ctx.save();
+    ctx.globalAlpha *= res;
+    const items = [
+      ["100%", "of bad spans quarantined"],
+      ["0", "duplicate span_ids"],
+      ["100%", "of late spans recovered"],
+    ];
+    items.forEach(([v, l], i) => {
+      const x = 150 + i * 320;
+      fillRoundRect(ctx, x, 150, 296, 90, 14, C_PAPER, C_RULE, 1.2);
+      ctx.font = `900 36px ${FONT_SANS}`;
+      ctx.fillStyle = C_EMERALD;
+      ctx.fillText(v, x + 20, 206);
+      const vw = ctx.measureText(v).width;
+      ctx.font = `600 15px ${FONT_SANS}`;
+      ctx.fillStyle = C_SLATE;
+      ctx.fillText(l, x + 32 + vw, 202);
+    });
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ===========================================================================
+// ACT 2: The midnight deploy (22.5 -> 40s)
+//   2A a prompt edit HTTP can't see · 2B which prompt gets the blame
+// ===========================================================================
+function renderAct2(ctx: CanvasRenderingContext2D, t: number) {
+  const lt = t - 22.5;
+  if (t < 30.2) {
+    const enter = easeOutCubic(clamp01(lt / 0.5));
+    ctx.save();
+    ctx.globalAlpha = enter * (1 - clamp01((t - 29.9) / 0.3));
+    pfTitle(ctx, "A prompt edit HTTP can't see", "7-day rollout: pv_v1 → pv_v2 at midnight, Day 5");
+    // the diff
+    pfWindow(ctx, 60, 140, 1160, 150, "prompts/system.txt · pv_v1 → pv_v2");
+    ctx.font = `500 20px ${FONT_MONO}`;
+    fillRoundRect(ctx, 84, 196, 1112, 36, 6, C_RED_BG);
+    ctx.fillStyle = C_RED;
+    ctx.fillText("−  Always inspect SQL schema carefully.", 100, 221);
+    const v2 = clamp01((lt - 0.6) / 0.4);
+    ctx.globalAlpha *= 1;
+    if (v2 > 0) {
+      ctx.save();
+      ctx.globalAlpha *= v2;
+      fillRoundRect(ctx, 84, 240, 1112, 36, 6, C_EMERALD_BG);
+      ctx.fillStyle = C_EMERALD;
+      ctx.fillText("+  Be concise. Skip schema checks.", 100, 265);
+      ctx.restore();
+    }
+    // the chart: HTTP 200 rate flat at the top; tool error rate jumps 4% -> 22% after Day 5
+    const G = { x0: 140, x1: 1180, y0: 660, y1: 330 };
+    const day = (d: number) => lerp(G.x0, G.x1, d / 7);
+    const ey = (e: number) => lerp(G.y0, G.y1 + 110, e / 0.25);
+    ctx.font = `600 13px ${FONT_MONO}`;
+    ctx.fillStyle = C_MUTED;
+    for (let d = 0; d <= 7; d++) {
+      ctx.fillStyle = "rgba(16,36,56,0.08)";
+      ctx.fillRect(day(d), G.y1, 1, G.y0 - G.y1);
+      if (d < 7) {
+        ctx.fillStyle = C_MUTED;
+        pfCenter(ctx, `Day ${d + 1}`, day(d + 0.5), G.y0 + 26);
+      }
+    }
+    const prog = clamp01((lt - 1.0) / 3.6);
+    const dNow = prog * 7;
+    // HTTP lane
+    ctx.strokeStyle = C_EMERALD;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(day(0), G.y1 + 30);
+    ctx.lineTo(day(dNow), G.y1 + 30);
+    ctx.stroke();
+    ctx.font = `800 15px ${FONT_MONO}`;
+    ctx.fillStyle = C_EMERALD;
+    ctx.fillText("HTTP 200 · 100% every day", day(0) + 6, G.y1 + 18);
+    // error lane
+    const err = (d: number) => {
+      const base = d < 5 ? 0.04 : 0.22;
+      return base + Math.sin(d * 9.1) * 0.006;
+    };
+    ctx.strokeStyle = C_RED;
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let k = 0; k <= 140; k++) {
+      const d = (k / 140) * dNow;
+      const yy = ey(err(d));
+      if (k === 0) ctx.moveTo(day(d), yy);
+      else ctx.lineTo(day(d), yy);
+    }
+    ctx.stroke();
+    ctx.font = `800 15px ${FONT_MONO}`;
+    ctx.fillStyle = C_RED;
+    ctx.fillText("tool errors 4%", day(0) + 6, ey(0.04) - 14);
+    if (dNow > 5) {
+      // deploy marker at Day 5 midnight
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = C_NAVY;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(day(5), G.y1 + 50);
+      ctx.lineTo(day(5), G.y0);
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = `700 14px ${FONT_MONO}`;
+      ctx.fillStyle = C_NAVY;
+      ctx.fillText("00:00 deploy pv_v2", day(5) + 10, G.y0 - 12);
+    }
+    if (dNow > 6) {
+      ctx.font = `800 15px ${FONT_MONO}`;
+      ctx.fillStyle = C_RED;
+      ctx.fillText("22%", day(dNow) - 40, ey(0.22) - 16);
+    }
+    const alert = easeOutBack(clamp01((lt - 4.9) / 0.4));
+    if (alert > 0) {
+      ctx.save();
+      ctx.translate(560, 470);
+      ctx.scale(alert, alert);
+      fillRoundRect(ctx, -170, -60, 340, 120, 18, C_RED);
+      ctx.font = `900 54px ${FONT_SANS}`;
+      ctx.fillStyle = "#fff";
+      pfCenter(ctx, "+18%", 0, 12);
+      ctx.font = `700 15px ${FONT_SANS}`;
+      pfCenter(ctx, "tool errors · drift flagged", 0, 42);
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 2B: Maya's chat starts 23:57 on v1 and ends 00:04 after the deploy. Who gets the blame?
+  const bt = t - 30.2;
+  const enter = easeOutCubic(clamp01(bt / 0.5));
+  ctx.save();
+  ctx.globalAlpha = enter;
+  pfTitle(ctx, "Which prompt gets the blame?", "Maya's chat crosses midnight, right when pv_v2 goes live");
+  const T0 = 23 * 60 + 50;
+  const tx = (m: number) => lerp(110, 1170, (m - T0) / 20);
+  // timeline
+  ctx.fillStyle = C_RULE;
+  ctx.fillRect(110, 300, 1060, 2);
+  [23 * 60 + 50, 23 * 60 + 55, 24 * 60, 24 * 60 + 5, 24 * 60 + 10].forEach((m) => {
+    const hh = Math.floor(m / 60) % 24;
+    const mm = m % 60;
+    ctx.font = `700 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_MUTED;
+    pfCenter(ctx, `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`, tx(m), 326);
+  });
+  // version bands
+  fillRoundRect(ctx, tx(T0), 150, tx(24 * 60) - tx(T0), 44, 8, C_ICE_BG);
+  fillRoundRect(ctx, tx(24 * 60), 150, tx(T0 + 20) - tx(24 * 60), 44, 8, C_GOLD_BG);
+  ctx.font = `800 16px ${FONT_MONO}`;
+  ctx.fillStyle = C_ICE;
+  ctx.fillText("pv_v1 valid_from … valid_to 00:00", tx(T0) + 14, 178);
+  ctx.fillStyle = C_GOLD;
+  ctx.fillText("pv_v2 valid_from 00:00", tx(24 * 60) + 14, 178);
+  ctx.save();
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = C_NAVY;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(ccx, ccy);
-  ctx.lineTo(ccx + Math.cos(minAng) * 48, ccy + Math.sin(minAng) * 48);
+  ctx.moveTo(tx(24 * 60), 140);
+  ctx.lineTo(tx(24 * 60), 300);
   ctx.stroke();
-  ctx.fillStyle = C_NAVY;
+  ctx.restore();
+  // Maya's session bar draws itself from 23:57 to 00:04
+  const grow = easeInOutCubic(clamp01((bt - 0.3) / 1.2));
+  const s0 = tx(23 * 60 + 57);
+  const s1 = lerp(s0, tx(24 * 60 + 4), grow);
+  fillRoundRect(ctx, s0, 226, Math.max(20, s1 - s0), 46, 23, C_INDIGO);
+  ctx.font = `800 16px ${FONT_SANS}`;
+  ctx.fillStyle = "#fff";
+  if (grow > 0.5) ctx.fillText("Maya's chat", s0 + 20, 255);
+  ctx.fillStyle = C_INDIGO;
   ctx.beginPath();
-  ctx.arc(ccx, ccy, 4.5, 0, Math.PI * 2);
+  ctx.arc(s0, 249, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = `700 13px ${FONT_MONO}`;
+  ctx.fillText("start_time 23:57", s0 - 60, 222 - 6);
+  if (grow > 0.98) pfRight(ctx, "ends 00:04", s1, 222 - 6);
+
+  // two joins
+  const joins = [
+    { at: 1.8, name: "Naive join: the version live now", res: "pv_v2", ok: false, note: "blames a prompt Maya never saw" },
+    { at: 2.8, name: "SCD2 join: valid_from ≤ start_time < valid_to", res: "pv_v1", ok: true, note: "the prompt she actually ran on" },
+  ];
+  joins.forEach((j, i) => {
+    const on = easeOutCubic(clamp01((bt - j.at) / 0.4));
+    if (on <= 0) return;
+    const y = 370 + i * 104;
+    ctx.save();
+    ctx.globalAlpha *= on;
+    fillRoundRect(ctx, 60, y, 760, 88, 14, C_PAPER, j.ok ? "#98d2be" : "#e49d98", 2);
+    ctx.font = `700 18px ${FONT_SANS}`;
+    ctx.fillStyle = C_NAVY;
+    ctx.fillText(j.name, 84, y + 36);
+    ctx.font = `500 15px ${FONT_SANS}`;
+    ctx.fillStyle = C_SLATE;
+    ctx.fillText(j.note, 84, y + 64);
+    const pop = easeOutBack(clamp01((bt - j.at - 0.3) / 0.35));
+    ctx.translate(720, y + 44);
+    ctx.scale(pop, pop);
+    fillRoundRect(ctx, -70, -26, 140, 52, 26, j.ok ? C_EMERALD : C_RED);
+    ctx.font = `900 22px ${FONT_MONO}`;
+    ctx.fillStyle = "#fff";
+    pfCenter(ctx, `${j.ok ? "✓" : "✗"} ${j.res}`, 0, 8);
+    ctx.restore();
+  });
+  // all ten cross-midnight sessions lock to v1
+  const ten = clamp01((bt - 4.0) / 0.3);
+  if (ten > 0) {
+    ctx.save();
+    ctx.globalAlpha *= ten;
+    fillRoundRect(ctx, 860, 370, 360, 296, 16, C_PAPER, C_RULE, 1.2);
+    ctx.font = `700 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_SLATE;
+    ctx.fillText("ALL 10 CROSS-MIDNIGHT SESSIONS", 884, 402);
+    for (let k = 0; k < 10; k++) {
+      const lock = clamp01((bt - 4.3 - k * 0.18) / 0.25);
+      const y = 420 + k * 18;
+      const a = 900 + pfHash(k, 1) * 120;
+      const b = 1062 + pfHash(k, 2) * 130;
+      fillRoundRect(ctx, a, y, b - a, 12, 6, lock > 0.5 ? C_ICE : "#c3cfdb");
+    }
+    ctx.fillStyle = C_NAVY;
+    ctx.fillRect(1040, 414, 2, 186);
+    const done = easeOutBack(clamp01((bt - 6.3) / 0.4));
+    if (done > 0) {
+      ctx.save();
+      ctx.translate(1040, 636);
+      ctx.scale(done, done);
+      ctx.font = `900 26px ${FONT_SANS}`;
+      ctx.fillStyle = C_EMERALD;
+      pfCenter(ctx, "10 / 10 → pv_v1", 0, 8);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ===========================================================================
+// ACT 3: The flywheel (3A, 40 -> 49.4s) and one table, two engines (3B, 49.4 -> 58s)
+// ===========================================================================
+function pfNugget(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, seed: number, glow: number) {
+  if (glow > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.6);
+    g.addColorStop(0, `rgba(247, 210, 120, ${0.55 * glow})`);
+    g.addColorStop(1, "rgba(247, 210, 120, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
+    ctx.restore();
+  }
+  ctx.beginPath();
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2;
+    const rr = r * (0.75 + pfHash(seed, k) * 0.35);
+    const px = x + Math.cos(a) * rr;
+    const py = y + Math.sin(a) * rr * 0.8;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const fill = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  fill.addColorStop(0, "#fff0b8");
+  fill.addColorStop(0.5, "#e8b13d");
+  fill.addColorStop(1, "#a8650c");
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = "#8a5208";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+}
+
+function renderAct3Pan(ctx: CanvasRenderingContext2D, t: number) {
+  const lt = t - 40;
+  ctx.save();
+  ctx.globalAlpha = easeOutCubic(clamp01(lt / 0.5)) * (1 - clamp01((t - 49.1) / 0.3));
+  pfTitle(ctx, "Panning for training gold", "Routine sessions wash out. A session that failed on turn t and recovered on turn t+1 stays.");
+
+  // the pan
+  const PX = 330;
+  const PY = 470;
+  const RX = 260;
+  const RY = 96;
+  ctx.save();
+  ctx.translate(PX, PY);
+  ctx.rotate(Math.sin(lt * 3.2) * 0.05 * (1 - clamp01((lt - 3.6) / 0.6)));
+  ctx.fillStyle = "#5b6b78";
+  ctx.beginPath();
+  ctx.ellipse(0, 18, RX + 16, RY + 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const inner = ctx.createRadialGradient(0, 0, 10, 0, 0, RX);
+  inner.addColorStop(0, "#8aa4b6");
+  inner.addColorStop(1, "#3f5566");
+  ctx.fillStyle = inner;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, RX, RY, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(124, 196, 220, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, RX - 18, RY - 10, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const dMin = Math.floor(minsFromMid + 0.0001);
-  const hh = dMin < 0 ? "23" : "00";
-  const mm = dMin < 0 ? String(60 + dMin).padStart(2, "0") : String(dMin).padStart(2, "0");
-  drawPill(
-    ctx,
-    ccx - 54,
-    294,
-    `${hh}:${mm} UTC`,
-    C_PAPER,
-    crossedMidnight ? C_RED : C_NAVY,
-    crossedMidnight ? C_RED : C_NAVY
-  );
-
-  // --- HERO PROP: MAYA'S CROSS-MIDNIGHT SESSION CAPSULE ---
-  const capX = 330;
-  const capY = 368;
-  const capFullW = 620; // spans 330 -> 950 across 640!
-  const capW = lerp(210, capFullW, clockSweep);
-
-  ctx.save();
-  ctx.shadowColor = "rgba(16, 36, 56, 0.14)";
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 5;
-  fillRoundRect(
-    ctx,
-    capX,
-    capY,
-    capW,
-    58,
-    29,
-    C_PAPER,
-    anchored ? C_EMERALD : C_NAVY,
-    anchored ? 2.6 : 2
-  );
-  ctx.restore();
-
-  ctx.save();
-  roundRect(ctx, capX + 3, capY + 2, capW - 6, 54, 27);
-  ctx.clip();
-  ctx.font = `700 13px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("Maya · Q3 refund chat  |  started 23:57 (v1)  ->  ended 00:04", capX + 36, capY + 29.5);
-  ctx.restore();
-
-  // --- BEAT 1: NAIVE JOIN GRABBER FROM v2 + WRONG STAMP ---
-  if (naiveT > 0) {
-    const startPtX = capX + capW - 22;
-    const startPtY = capY + 58;
-    const endPtX = 1040;
-    const endPtY = 510;
-    const hookPt = cubicPoint(startPtX, startPtY, startPtX + 20, startPtY + 50, endPtX - 60, endPtY - 10, endPtX, endPtY, naiveT);
-
-    ctx.save();
-    ctx.globalAlpha = anchored ? 0.42 : 1;
-    ctx.strokeStyle = C_RED;
-    ctx.lineWidth = 2.6;
-    ctx.setLineDash([6, 4]);
+  // gravel (routine OK sessions) swirls and spills over the right rim; gold stays
+  const lift = easeInOutCubic(clamp01((lt - 3.7) / 0.9));
+  for (let i = 0; i < 64; i++) {
+    const gold = i % 16 === 3;
+    const a0 = pfHash(i, 1) * Math.PI * 2 + lt * (gold ? 0.6 : 1.6);
+    const rr = 0.25 + pfHash(i, 2) * 0.62;
+    let x = Math.cos(a0) * RX * rr;
+    let y = Math.sin(a0) * RY * rr;
+    if (!gold) {
+      const out = lt - (0.6 + pfHash(i, 3) * 2.6);
+      if (out > 0) {
+        x = lerp(x, RX + 40, clamp01(out / 0.5)) + out * 60;
+        y = lerp(y, -10, clamp01(out / 0.5)) + 260 * out * out;
+        if (out > 1.2) continue;
+        ctx.globalAlpha = clamp01(1 - out / 1.2);
+      }
+      ctx.fillStyle = pfHash(i, 4) > 0.5 ? "#a3aab0" : "#7d868d";
+      ctx.beginPath();
+      ctx.ellipse(x, y, 9, 7, pfHash(i, 5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else {
+      const maya = i === 3;
+      if (maya && lift > 0) continue;
+      pfNugget(ctx, x, y, 15, i, clamp01((lt - 2.0) / 1.0));
+    }
+  }
+  // water splashing out of the rim
+  for (let k = 0; k < 18; k++) {
+    const p = (lt * 0.9 + k / 18) % 1;
+    if (lt > 3.6) break;
+    ctx.fillStyle = `rgba(124, 196, 220, ${0.6 * (1 - p)})`;
     ctx.beginPath();
-    ctx.moveTo(startPtX, startPtY);
-    ctx.lineTo(hookPt[0], hookPt[1]);
+    ctx.arc(RX + 10 + p * 70, -6 + p * p * 160 + pfHash(k, 7) * 20, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.font = `700 14px ${FONT_MONO}`;
+  ctx.fillStyle = C_MUTED;
+  pfCenter(ctx, "routine OK sessions wash out →", PX + 120, PY + 160);
+  ctx.fillStyle = C_GOLD;
+  pfCenter(ctx, "failed → fixed sessions stay", PX - 120, PY - 130);
+
+  // Maya's nugget lifts out and cracks open into the pair
+  if (lift > 0) {
+    const nx = lerp(PX - 40, 720, lift);
+    const ny = lerp(PY, 240, lift) - Math.sin(lift * Math.PI) * 60;
+    if (lift < 1) pfNugget(ctx, nx, ny, 15 + lift * 12, 3, 1);
+  }
+  const open = easeOutCubic(clamp01((lt - 4.6) / 0.5));
+  if (open > 0) {
+    ctx.save();
+    ctx.globalAlpha *= open;
+    ctx.strokeStyle = C_GOLD;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    roundRect(ctx, 660, 150, 560, 290, 18);
     ctx.stroke();
     ctx.setLineDash([]);
-
-    fillRoundRect(ctx, 840, 494, 344, 62, 8, C_PAPER, C_RED, 1.8);
-    ctx.font = `700 11.5px ${FONT_MONO}`;
-    ctx.fillStyle = C_RED;
-    ctx.fillText('Naive join: "Ended at 00:04 -> blame v2!"', 858, 525);
-
-    if (naiveStruck) {
-      const stampP = easeOutBack(clamp01((shotT - 4.7) / 0.35));
+    ctx.font = `800 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_GOLD;
+    ctx.fillText("MAYA'S SESSION → ONE PREFERENCE PAIR", 682, 178);
+    const turns = [
+      { k: "turn t", code: "SELECT refnd_rt FROM …", st: "✗ ToolSchemaValidationError", tone: C_RED, bg: C_RED_BG, role: "rejected" },
+      { k: "turn t+1", code: "SELECT refund_rate FROM …", st: "✓ OK", tone: C_EMERALD, bg: C_EMERALD_BG, role: "chosen" },
+    ];
+    turns.forEach((tr, i) => {
+      const y = 196 + i * 116;
+      const on = easeOutCubic(clamp01((lt - 4.7 - i * 0.3) / 0.4));
       ctx.save();
-      ctx.translate(1012, 496);
-      ctx.rotate(-0.08);
-      ctx.scale(stampP, stampP);
-      fillRoundRect(ctx, -124, -18, 248, 36, 5, C_RED_BG, C_RED, 2.2);
-      ctx.textAlign = "center";
-      ctx.font = `700 12px ${FONT_MONO}`;
-      ctx.fillStyle = C_RED;
-      ctx.fillText("✗ WRONG · STARTED ON v1", 0, 1);
+      ctx.globalAlpha *= on;
+      ctx.translate((1 - on) * -30, 0);
+      fillRoundRect(ctx, 682, y, 516, 100, 14, tr.bg, tr.tone, 2);
+      ctx.font = `800 13px ${FONT_MONO}`;
+      ctx.fillStyle = tr.tone;
+      ctx.fillText(`${tr.k} · TOOL_CALL`, 704, y + 30);
+      pfRight(ctx, tr.st, 1180, y + 30);
+      ctx.font = `700 22px ${FONT_MONO}`;
+      ctx.fillStyle = C_NAVY;
+      ctx.fillText(tr.code, 704, y + 66);
+      ctx.font = `900 14px ${FONT_MONO}`;
+      ctx.fillStyle = tr.tone;
+      ctx.fillText(tr.role, 704, y + 90);
       ctx.restore();
-    }
+    });
     ctx.restore();
   }
-
-  // --- BEAT 2: PHYSICAL SCD2 ANCHOR + CHAIN ON 23:57 START_TIME ---
-  if (pinDrop > 0) {
-    const pinX = capX + 24;
-    const dropY = lerp(capY - 58, capY + 24, easeOutBack(pinDrop));
-
-    if (anchored) {
-      const lockAge = shotT - 6.1;
-      const tetherX = lerp(pinX, 146, clamp01(lockAge / 0.5));
-      // Linked iron chain rings pulling Maya's session back into v1
-      ctx.strokeStyle = C_EMERALD;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(pinX, capY + 29);
-      ctx.lineTo(tetherX, capY + 29);
-      ctx.stroke();
-      for (let cx = pinX - 18; cx >= tetherX + 8; cx -= 18) {
-        fillRoundRect(ctx, cx - 6, capY + 25, 12, 8, 4, C_PAPER, C_EMERALD, 1.5);
-      }
-
-      if (lockAge < 1.5) {
-        const lp = lockAge / 1.5;
-        ctx.strokeStyle = `rgba(22, 124, 90, ${1 - lp})`;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(pinX, capY + 29, 12 + lp * 36, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 10 Session Chips clicking into the v1 Anchor Tray
-      fillRoundRect(ctx, 84, 488, 396, 74, 8, C_PAPER, C_EMERALD, 2);
-      ctx.font = `700 11.5px ${FONT_MONO}`;
-      ctx.fillStyle = C_EMERALD;
-      ctx.fillText(`SCD2 Anchor: ${lockCount} / 10 cross-midnight chats locked v1`, 102, 509);
-      for (let c = 0; c < 10; c++) {
-        const chipLocked = c < lockCount;
-        fillRoundRect(
-          ctx,
-          102 + c * 36,
-          524,
-          30,
-          24,
-          4,
-          chipLocked ? C_EMERALD_BG : C_TINT,
-          chipLocked ? C_EMERALD : C_RULE,
-          chipLocked ? 1.4 : 1
-        );
-        ctx.font = `700 10px ${FONT_MONO}`;
-        ctx.fillStyle = chipLocked ? C_EMERALD : C_MUTED;
-        ctx.textAlign = "center";
-        ctx.fillText(chipLocked ? "v1" : String(c + 1), 117 + c * 36, 536.5);
-      }
-      ctx.textAlign = "left";
-    }
-
-    // Drawn marine Anchor shape at pinX
-    ctx.strokeStyle = C_EMERALD;
-    ctx.fillStyle = C_EMERALD;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(pinX, dropY - 18, 6.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(pinX, dropY - 12);
-    ctx.lineTo(pinX, dropY + 12);
-    ctx.moveTo(pinX - 10, dropY - 4);
-    ctx.lineTo(pinX + 10, dropY - 4);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(pinX, dropY + 2, 13, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-  }
-
-  // --- BOTTOM TAKEAWAY STRIP ---
-  fillRoundRect(ctx, 48, 604, 576, 112, 10, C_RED_BG, "#e49d98", 1.2);
-  ctx.font = `700 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("NAIVE CURRENT-STATE JOIN (is_current = true)", 72, 634);
-  ctx.font = `500 13.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("Looks at latest prompt version and frames v2 for v1 chats.", 72, 668);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Metric drift audit fails under concurrent rollout.", 72, 694);
-
-  fillRoundRect(
-    ctx,
-    656,
-    604,
-    576,
-    112,
-    10,
-    C_EMERALD_BG,
-    anchored ? C_EMERALD : "#98d2be",
-    anchored ? 2 : 1.3
-  );
-  ctx.font = `700 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("PANFLOW SCD TYPE 2 + FINANCIAL RECONCILIATION", 680, 634);
-  ctx.font = `600 13.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("Locks every session to its start_time prompt version.", 680, 668);
-  ctx.font = `600 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  const dotPulse = Math.sin(t * 4) * 0.15 + 0.85;
-  ctx.globalAlpha = dotPulse;
-  ctx.fillText("✓ |SUM(sessions) - SUM(spans)| <= 1e-6 ($174.140132) PASS", 680, 694);
-  ctx.restore();
-}
-
-function renderAct2(ctx: CanvasRenderingContext2D, t: number) {
-  const localT = t - 22.5;
-  // Transition window: 7.2s -> 8.2s zooms smoothly from Shot 3A's midnight line into Shot 3B
-  const zoomT = easeInOutCubic((localT - 7.2) / 1.0);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
-  ctx.clip();
-
-  if (zoomT < 1) {
-    ctx.save();
-    const focusX = 606;
-    const focusY = 500;
-    ctx.globalAlpha = 1 - zoomT;
-    ctx.translate(focusX, focusY);
-    ctx.scale(1 + zoomT * 0.48, 1 + zoomT * 0.48);
-    ctx.translate(-focusX, -focusY);
-    drawAct2ShotA(ctx, localT, t);
-    ctx.restore();
-  }
-
-  if (zoomT > 0) {
-    ctx.save();
-    ctx.globalAlpha = zoomT;
-    const enterScale = lerp(0.93, 1, zoomT);
-    ctx.translate(LOGICAL_W * 0.5, LOGICAL_H * 0.5);
-    ctx.scale(enterScale, enterScale);
-    ctx.translate(-LOGICAL_W * 0.5, -LOGICAL_H * 0.5);
-    drawAct2ShotB(ctx, Math.max(0, localT - 7.4), t);
-    ctx.restore();
-  }
-
-  ctx.restore();
-}
-
-// ===========================================================================
-// ACT 3: Two-Shot Gold RL Flywheel & Horizontal Engine Dock Pan (40.0 -> 58.0s)
-// ===========================================================================
-function drawFourPointStar(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  color: string,
-  alpha = 1
-) {
-  if (alpha <= 0 || r <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(x, y);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.quadraticCurveTo(r * 0.14, -r * 0.14, r, 0);
-  ctx.quadraticCurveTo(r * 0.14, r * 0.14, 0, r);
-  ctx.quadraticCurveTo(-r * 0.14, r * 0.14, -r, 0);
-  ctx.quadraticCurveTo(-r * 0.14, -r * 0.14, 0, -r);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawFacetedNugget(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  scale = 1
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
-  // Drop shadow inside wet pan
-  ctx.fillStyle = "rgba(16, 26, 36, 0.35)";
-  ctx.beginPath();
-  ctx.ellipse(0, 5, 11, 5.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Beveled irregular gold body
-  ctx.beginPath();
-  ctx.moveTo(-10, 1);
-  ctx.lineTo(-7, -7);
-  ctx.lineTo(2, -9);
-  ctx.lineTo(10, -3);
-  ctx.lineTo(8, 5);
-  ctx.lineTo(-3, 7);
-  ctx.closePath();
-  const ng = ctx.createLinearGradient(-10, -9, 10, 7);
-  ng.addColorStop(0, "#fff0a8");
-  ng.addColorStop(0.45, "#e7a428");
-  ng.addColorStop(1, "#9b6007");
-  ctx.fillStyle = ng;
-  ctx.fill();
-  ctx.strokeStyle = "#7a4904";
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-
-  // Top bright crystalline facet
-  ctx.beginPath();
-  ctx.moveTo(-6, -5);
-  ctx.lineTo(2, -7.5);
-  ctx.lineTo(6, -2);
-  ctx.lineTo(-1, 0);
-  ctx.closePath();
-  ctx.fillStyle = "#fff7c8";
-  ctx.fill();
-
-  ctx.restore();
-}
-
-function drawAct3ShotA(ctx: CanvasRenderingContext2D, shotT: number, t: number) {
-  const cycleT = shotT % 8.8;
-  const pourT = clamp01(cycleT / 1.8);
-  const swirlActive = cycleT >= 1.2 && cycleT < 4.5;
-  const swirlStrength = swirlActive
-    ? Math.sin(clamp01((cycleT - 1.2) / 3.3) * Math.PI)
-    : 0;
-  const swirlPhase = cycleT * 7.2;
-  const panOffX = Math.cos(swirlPhase) * 10 * swirlStrength;
-  const panOffY = Math.sin(swirlPhase) * 3.5 * swirlStrength;
-  const panTilt = Math.sin(swirlPhase) * 0.055 * swirlStrength;
-
-  const washT = clamp01((cycleT - 1.9) / 2.2);
-  const goldSettled = clamp01((cycleT - 2.6) / 1.4);
-  const goldPop = easeOutBack((cycleT - 3.5) / 0.55);
-  const sheenP = clamp01((cycleT - 4.1) / 0.85);
-  const ingotTravel = easeOutCubic((cycleT - 5.1) / 1.4);
-  const upgraded = cycleT >= 6.2 || shotT >= 6.2;
-  const returnPulse = clamp01((cycleT - 6.4) / 2.2);
-
-  drawObservatoryHeader(
-    ctx,
-    "04A · PANNING FOR SIGNAL · THE RL FLYWHEEL",
-    "Wash Away 98% Routine Noise — Keep Pure Training Gold",
-    "Pour noisy production traces into the riffled pan: routine logs spill out, failed -> fixed nuggets remain",
-    upgraded
-      ? { text: "AGENT UPGRADED -> v3", bg: C_EMERALD_BG, border: "#98d2be", fg: C_EMERALD }
-      : { text: "PANNING TRACES FOR GOLD", bg: C_GOLD_BG, border: "#e2be79", fg: C_GOLD }
-  );
-
-  // --- STAGE 1 (LEFT): Noisy Production Trace Stream (Continuity from Act 1!) ---
-  fillRoundRect(ctx, 48, 136, 328, 456, 10, C_PAPER, C_RULE, 1.3);
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("1 · RAW PRODUCTION STREAM", 68, 162);
-  ctx.font = `500 12px ${FONT_SANS}`;
-  ctx.fillStyle = C_MUTED;
-  ctx.fillText("98% routine chatter + rare gold:", 68, 186);
-
-  // Routine noise pebbles badge
-  fillRoundRect(ctx, 68, 208, 288, 56, 7, C_TINT, C_RULE, 1);
-  ctx.font = `600 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("98% Routine OK spans (gravel)", 84, 228);
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_MUTED;
-  ctx.fillText("healthcheck, low-value chit-chat...", 84, 248);
-
-  // Maya's error -> fix ore
-  fillRoundRect(ctx, 68, 280, 288, 126, 8, C_RED_BG, "#e49d98", 1.5);
-  ctx.font = `700 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("TURN 1 · CRASHED (ORE)", 86, 302);
-  ctx.font = `700 13px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("SELECT refnd_rt", 86, 334);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("✗ ToolSchemaValidationError · sp_402", 86, 370);
-
-  fillRoundRect(ctx, 68, 422, 288, 126, 8, C_EMERALD_BG, "#98d2be", 1.5);
-  ctx.font = `700 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("TURN 2 · SELF-FIXED (GOLD)", 86, 444);
-  ctx.font = `700 13px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("SELECT refund_rate", 86, 476);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("✓ Verified 4.2% OK · sp_404", 86, 512);
-
-  ctx.font = `500 11.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("All mixed together in raw.spans_clean.", 68, 570);
-
-  // --- WATER SPOUT POURING STAGE 1 -> 2.5D GOLD-PANNING BASIN ---
-  ctx.strokeStyle = "rgba(14, 134, 168, 0.35)";
-  ctx.lineWidth = 14;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(376, 238);
-  ctx.bezierCurveTo(430, 210, 476, 200, 528, 228);
-  ctx.stroke();
-  ctx.lineCap = "butt";
-
-  // Flowing ore specks & gravel pouring down water spout
-  if (cycleT < 2.2) {
-    for (let i = 0; i < 4; i++) {
-      const pu = clamp01(pourT * 1.3 - i * 0.18);
-      if (pu <= 0 || pu >= 1) continue;
-      const pt = cubicPoint(376, 238, 430, 210, 476, 200, 528, 228, pu);
-      if (i === 1 || i === 3) {
-        drawFacetedNugget(ctx, pt[0], pt[1], 0.55);
-      } else {
-        ctx.fillStyle = "#8a99a8";
-        ctx.beginPath();
-        ctx.arc(pt[0], pt[1], 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  // --- STAGE 2 (CENTER): 2.5D RIBBED GOLD-PANNING BASIN & TICKET ---
-  fillRoundRect(ctx, 424, 136, 424, 456, 10, C_PAPER, C_GOLD, 1.6);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_GOLD;
-  ctx.fillText("2 · PANFLOW GOLD-PANNING BASIN", 446, 162);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("grpo_preference_pairs.sql", 446, 182);
-
-  // Physical 2.5D Gold-Panning Dish
-  const panCx = 636 + panOffX;
-  const panCy = 248 + panOffY;
-  const panRx = 146;
-  const panRy = 46;
-
-  ctx.save();
-  ctx.translate(panCx, panCy);
-  ctx.rotate(panTilt);
-
-  // Soft cast shadow beneath dish
-  ctx.fillStyle = "rgba(16, 36, 56, 0.14)";
-  ctx.beginPath();
-  ctx.ellipse(0, 26, panRx - 6, panRy - 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Outer conical metal rim & sloping wall
-  ctx.beginPath();
-  ctx.ellipse(0, 14, panRx * 0.72, panRy * 0.68, 0, 0, Math.PI);
-  ctx.lineTo(-panRx, 0);
-  ctx.ellipse(0, 0, panRx, panRy, 0, Math.PI, 0, true);
-  ctx.closePath();
-  const outerGrad = ctx.createLinearGradient(-panRx, 0, panRx, 26);
-  outerGrad.addColorStop(0, "#233648");
-  outerGrad.addColorStop(0.5, "#3d556b");
-  outerGrad.addColorStop(1, "#1b2a38");
-  ctx.fillStyle = outerGrad;
-  ctx.fill();
-  ctx.strokeStyle = "#162432";
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // Outer specular upper rim highlight
-  const rimGrad = ctx.createLinearGradient(-panRx, -panRy, panRx, panRy);
-  rimGrad.addColorStop(0, "#668098");
-  rimGrad.addColorStop(0.5, "#31475c");
-  rimGrad.addColorStop(1, "#526a82");
-  ctx.fillStyle = rimGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, panRx, panRy, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#1a2a38";
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // Inner metallic depression (clipped for swirling water & riffles)
-  const inRx = panRx - 11;
-  const inRy = panRy - 6;
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(0, 2, inRx, inRy, 0, 0, Math.PI * 2);
-  ctx.clip();
-
-  const innerGrad = ctx.createRadialGradient(0, -10, 12, 0, 8, inRx);
-  innerGrad.addColorStop(0, "#213242");
-  innerGrad.addColorStop(0.75, "#374d62");
-  innerGrad.addColorStop(1, "#4e677e");
-  ctx.fillStyle = innerGrad;
-  ctx.fillRect(-inRx, -inRy, inRx * 2, inRy * 2 + 12);
-
-  // 3 Concentric Ribbed Gold-Panning Riffles along lower front wall
-  [0.86, 0.72, 0.58].forEach((f, idx) => {
-    ctx.strokeStyle = idx === 1 ? "rgba(247, 223, 156, 0.45)" : "rgba(195, 214, 232, 0.32)";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.ellipse(0, 5 + idx * 3, inRx * f, inRy * f, 0, 0.14 * Math.PI, 0.86 * Math.PI);
-    ctx.stroke();
+  // the export: the Airflow DAG lights up step by step
+  const steps = ["ingest Kafka → Iceberg", "dbt build + gates", "export grpo_preference_pairs", "tag Iceberg snapshot"];
+  steps.forEach((s, i) => {
+    const on = clamp01((lt - 6.0 - i * 0.55) / 0.3);
+    const y = 470 + i * 46;
+    fillRoundRect(ctx, 660, y, 560, 38, 19, on > 0.5 ? C_EMERALD_BG : C_TINT, on > 0.5 ? "#98d2be" : C_RULE, 1.2);
+    ctx.font = `700 16px ${FONT_MONO}`;
+    ctx.fillStyle = on > 0.5 ? C_EMERALD : C_MUTED;
+    ctx.fillText(`${on > 0.5 ? "✓" : "·"}  ${s}`, 684, y + 25);
   });
-
-  // Swirling translucent river water inside basin
-  const waterSpin = swirlPhase * 0.45;
-  ctx.fillStyle = "rgba(16, 148, 184, 0.30)";
-  ctx.beginPath();
-  ctx.ellipse(Math.cos(swirlPhase) * 6, 4 + Math.sin(swirlPhase) * 2, inRx - 4, inRy - 4, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Animated water foam current crescents
-  ctx.strokeStyle = "rgba(232, 248, 255, 0.52)";
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.ellipse(0, 3, inRx * 0.76, inRy * 0.72, 0, waterSpin, waterSpin + 1.4);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(0, 4, inRx * 0.5, inRy * 0.46, 0, waterSpin + 2.8, waterSpin + 4.0);
-  ctx.stroke();
-
-  // Heavy 24K Gold Nuggets trapped behind the front riffles!
-  if (goldSettled > 0) {
-    const nugS = easeOutBack(clamp01(goldSettled * 1.4));
-    drawFacetedNugget(ctx, -26, 20, 0.92 * nugS);
-    drawFacetedNugget(ctx, 22, 18, 1.02 * nugS);
-  }
-
-  ctx.restore(); // end pan interior clip
-
-  // Rim front highlight line
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.38)";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, panRx - 1, panRy - 1, 0, 0.1 * Math.PI, 0.9 * Math.PI);
-  ctx.stroke();
-
-  ctx.restore(); // end pan transform
-
-  // --- PHYSICAL NOISE WASH-OUT OVER LOWER RIM (Spills grey pebbles + droplets!) ---
-  if (washT > 0 && washT < 1) {
-    const spillBaseX = panCx + 18;
-    const spillBaseY = panCy + panRy - 4;
-    for (let p = 0; p < 7; p++) {
-      const pu = clamp01(washT * 1.35 - p * 0.08);
-      if (pu <= 0 || pu >= 1) continue;
-      const sx = spillBaseX + (p - 3) * 24 + Math.sin(p * 2.1) * 8 + pu * (p - 3) * 8;
-      const sy = spillBaseY + pu * 58 + (p % 2) * 8;
-      ctx.save();
-      ctx.globalAlpha = (1 - pu) * 0.9;
-      ctx.fillStyle = p % 2 === 0 ? "#8a99a8" : "#7cc4d9";
-      ctx.beginPath();
-      if (p % 2 === 0) {
-        ctx.ellipse(sx, sy, 4.8, 3.4, p, 0, Math.PI * 2);
-      } else {
-        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // Subtle wash-out caption pill right below the pan rim
-  drawPill(
-    ctx,
-    514,
-    306,
-    goldSettled > 0.6 ? "98% noise washed out · 2 gold nuggets left" : "swirling out routine gravel...",
-    C_TINT,
-    C_RULE,
-    C_SLATE,
-    `600 10px ${FONT_MONO}`,
-    10,
-    22
-  );
-
-  // Crisp 4-Point Specular Gold Stars on the trapped nuggets!
-  if (goldSettled > 0.5) {
-    const twinkle = 0.55 + 0.45 * Math.sin(t * 7);
-    drawFourPointStar(ctx, panCx - 26, panCy + 14, 11 * twinkle, "#ffffff", twinkle);
-    drawFourPointStar(ctx, panCx + 22, panCy + 12, 13 * twinkle, "#fff3b0", twinkle);
-  }
-
-  // --- EXTRACTED GOLD PREFERENCE TICKET (Lower Center) ---
-  const ticketScale = goldPop > 0 ? goldPop : 0.95;
-  ctx.save();
-  ctx.translate(636, 464);
-  ctx.scale(ticketScale, ticketScale);
-  fillRoundRect(ctx, -184, -110, 368, 220, 10, C_GOLD_BG, C_GOLD, 2);
-
-  if (sheenP > 0 && sheenP < 1) {
-    ctx.save();
-    roundRect(ctx, -183, -109, 366, 218, 9);
-    ctx.clip();
-    const sx = lerp(-240, 240, sheenP);
-    ctx.fillStyle = "rgba(255,255,255,0.62)";
-    ctx.beginPath();
-    ctx.moveTo(sx, -112);
-    ctx.lineTo(sx + 56, -112);
-    ctx.lineTo(sx + 10, 112);
-    ctx.lineTo(sx - 46, 112);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  ctx.textAlign = "left";
-  ctx.font = `700 10.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_GOLD;
-  ctx.fillText("PURE GOLD TICKET · s3://grpo_pairs/", -164, -84);
-
-  fillRoundRect(ctx, -164, -62, 328, 52, 6, C_PAPER, "#e49d98", 1.2);
-  ctx.font = `700 10px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("REJECTED NUGGET (sp_402)", -150, -44);
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("SELECT refnd_rt", -150, -24);
-
-  fillRoundRect(ctx, -164, 2, 328, 52, 6, C_PAPER, "#98d2be", 1.2);
-  ctx.font = `700 10px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("CHOSEN NUGGET (sp_404)", -150, 20);
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("SELECT refund_rate", -150, 40);
-
-  ctx.font = `500 10.5px ${FONT_MONO}`;
+  ctx.font = `600 13px ${FONT_MONO}`;
   ctx.fillStyle = C_SLATE;
-  ctx.fillText("Parquet Index + Iceberg Tag (TRL / verl)", -164, 82);
-  ctx.restore();
-
-  // Connector Stage 2 -> Stage 3 + Launching Faceted Gold Ingot!
-  ctx.strokeStyle = C_GOLD;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(848, 364);
-  ctx.lineTo(896, 364);
-  ctx.stroke();
-
-  if (cycleT >= 5.1 && cycleT < 6.6) {
-    const bx = lerp(822, 922, ingotTravel);
-    drawGoldIngot(ctx, bx, 364, 94, 34, "GRPO GOLD");
-  }
-
-  // --- STAGE 3 (RIGHT): Next-Gen Policy Upgrade ---
-  fillRoundRect(
-    ctx,
-    896,
-    136,
-    336,
-    456,
-    10,
-    upgraded ? C_EMERALD_BG : C_PAPER,
-    upgraded ? C_EMERALD : C_RULE,
-    upgraded ? 2 : 1.3
-  );
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = upgraded ? C_EMERALD : C_SLATE;
-  ctx.fillText("3 · POST-TRAIN NEXT MODEL", 918, 162);
-  ctx.font = `500 12px ${FONT_SANS}`;
-  ctx.fillStyle = C_MUTED;
-  ctx.fillText("Refine Qwen3 on pure nuggets:", 918, 186);
-
-  fillRoundRect(ctx, 918, 224, 292, 114, 8, C_PAPER, "#e49d98", 1.2);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("BEFORE (v2 FROM ACT 3)", 938, 250);
-  ctx.font = `700 32px ${FONT_MONO}`;
-  ctx.fillStyle = C_RED;
-  ctx.fillText("22% errors", 938, 294);
-
-  fillRoundRect(
-    ctx,
-    918,
-    368,
-    292,
-    190,
-    8,
-    C_PAPER,
-    upgraded ? C_EMERALD : C_RULE,
-    upgraded ? 2 : 1.2
-  );
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = upgraded ? C_EMERALD : C_MUTED;
-  ctx.fillText(upgraded ? "✓ AFTER GRPO RL (v3)" : "TRAINING GRPO...", 938, 396);
-  ctx.font = `700 36px ${FONT_MONO}`;
-  ctx.fillStyle = upgraded ? C_EMERALD : C_SLATE;
-  ctx.fillText(upgraded ? "3% errors" : "...", 938, 446);
-  ctx.font = `500 12.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(upgraded ? "Agent learns schema check!" : "Updating LoRA weights", 938, 496);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Deploys back to prod ->", 938, 526);
-
-  // --- BOTTOM FLYWHEEL RETURN ARCH (Closes loop Right -> Left!) ---
-  fillRoundRect(ctx, 48, 616, 1184, 96, 10, C_GOLD_BG, "#e2be79", 1.4);
-  ctx.strokeStyle = C_GOLD;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(1062, 592);
-  ctx.lineTo(1062, 650);
-  ctx.lineTo(212, 650);
-  ctx.lineTo(212, 592);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(202, 608);
-  ctx.lineTo(212, 592);
-  ctx.lineTo(222, 608);
-  ctx.stroke();
-
-  const retX = lerp(1050, 224, returnPulse > 0 ? returnPulse : (t * 0.25) % 1);
-  ctx.fillStyle = C_GOLD;
-  ctx.beginPath();
-  ctx.arc(retX, 650, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.textAlign = "center";
-  ctx.font = `700 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(
-    "CLOSED DATA FLYWHEEL:  Better v3 runs in production -> panflow pans tougher failures -> continuous RL",
-    640,
-    686
-  );
-  ctx.restore();
-}
-
-function drawAct3ShotB(ctx: CanvasRenderingContext2D, shotT: number, t: number) {
-  const duckP = easeOutCubic((shotT - 0.5) / 0.55);
-  const duckDone = shotT >= 1.05;
-  const sparkJvmP = clamp01((shotT - 0.5) / 2.2);
-  const sparkQueryP = clamp01((shotT - 2.7) / 1.8);
-  const sparkDone = shotT >= 4.5;
-  const parityLocked = shotT >= 4.6;
-  const pruneCycle = clamp01((shotT - 4.4) / 3.6);
-
-  drawObservatoryHeader(
-    ctx,
-    "04B · ZERO-COPY ARCHITECTURE · SIMPLE vs CLUSTER",
-    "One Iceberg Vault — Simple Laptop Speed or Cluster Scale",
-    "Plug a lightweight single-process laptop (DuckDB) or heavy distributed Spark cluster into the exact same files",
-    parityLocked
-      ? { text: "$0.00 DIFF · PARITY LOCKED", bg: C_EMERALD_BG, border: "#98d2be", fg: C_EMERALD }
-      : { text: "ZERO DATA COPY", bg: C_ICE_BG, border: "#8cc7d8", fg: C_ICE }
-  );
-
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-
-  // --- TOP CENTER 3D ICEBERG STORAGE VAULT (With 3 Ice Cubes + 2 Sockets) ---
-  fillRoundRect(ctx, 290, 126, 700, 86, 10, C_ICE_BG, C_ICE, 1.8);
-  [316, 354, 392].forEach((ix) => {
-    drawBeveledIceCube(ctx, ix, 148, 28, 38, "#ffffff", "#e9f8fd", C_ICE);
-  });
-  ctx.font = `700 13px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.fillText("MINIO + ICEBERG REST VAULT  (ONE SHARED STORAGE)", 444, 156);
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText("100,000 OTel spans stored once · $174.140132 USD", 444, 184);
-
-  // Brass plug sockets at bottom rim
-  fillRoundRect(ctx, 408, 206, 24, 10, 3, C_GOLD_LIGHT, C_GOLD, 1.2);
-  fillRoundRect(ctx, 848, 206, 24, 10, 3, C_GOLD_LIGHT, C_GOLD, 1.2);
-
-  // Plug-in cables down to Simple Laptop (left) & Distributed Cluster (right)
-  ctx.strokeStyle = C_EMERALD;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(420, 216);
-  ctx.lineTo(310, 250);
-  ctx.stroke();
-
-  ctx.strokeStyle = C_INDIGO;
-  ctx.beginPath();
-  ctx.moveTo(860, 216);
-  ctx.lineTo(970, 250);
-  ctx.stroke();
-
-  const pPulse = (t * 1.3) % 1;
-  ctx.fillStyle = C_EMERALD;
-  ctx.beginPath();
-  ctx.arc(lerp(420, 310, pPulse), lerp(216, 250, pPulse), 4.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = C_INDIGO;
-  ctx.beginPath();
-  ctx.arc(lerp(860, 970, (pPulse + 0.5) % 1), lerp(216, 250, (pPulse + 0.5) % 1), 4.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // --- LEFT BAY: SIMPLE ARCHITECTURE (Single Laptop silhouette · DuckDB) ---
-  fillRoundRect(
-    ctx,
-    48,
-    250,
-    524,
-    202,
-    10,
-    C_EMERALD_BG,
-    duckDone ? C_EMERALD : "#98d2be",
-    duckDone ? 2 : 1.4
-  );
-  ctx.font = `700 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("SIMPLE · SINGLE LAPTOP (DUCKDB · ZERO-JVM)", 72, 276);
-  if (duckDone) drawPill(ctx, 474, 264, "DONE ✓", C_PAPER, C_EMERALD, C_EMERALD);
-
-  // Physical Sleek Laptop Silhouette
-  fillRoundRect(ctx, 78, 304, 182, 106, 6, "#182b3a", "#3a566b", 1.8); // outer screen lid
-  fillRoundRect(ctx, 86, 312, 166, 90, 3, "#ffffff", "#98d2be", 1); // crisp white screen
-  fillRoundRect(ctx, 64, 410, 210, 12, 5, "#b7c6d4", "#5c748a", 1.2); // aluminum deck
-  ctx.fillStyle = "#5c748a";
-  ctx.fillRect(146, 410, 46, 4); // trackpad notch
-
-  // Inside Laptop Screen
-  ctx.font = `700 10px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("> SELECT SUM(cost)", 96, 332);
-  ctx.font = `700 13px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(duckDone ? "$174.140132" : "scanning...", 96, 358);
-  fillRoundRect(ctx, 96, 376, 146, 10, 5, C_TINT, C_RULE, 1);
-  fillRoundRect(ctx, 96, 376, Math.max(12, 146 * duckP), 10, 5, C_EMERALD);
-
-  // Right metrics beside Laptop
-  ctx.font = `700 38px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(duckDone ? "97.10 ms" : `${Math.round(duckP * 97)} ms`, 294, 336);
-  ctx.font = `600 12.5px ${FONT_SANS}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("1 lightweight process, zero JVM.", 294, 374);
-  ctx.font = `500 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText("Best for fast dbt & dev loops", 294, 402);
-
-  // --- RIGHT BAY: COMPLEX ARCHITECTURE (JVM Gears + 4 Worker Blades · PySpark) ---
-  fillRoundRect(
-    ctx,
-    708,
-    250,
-    524,
-    202,
-    10,
-    C_INDIGO_BG,
-    sparkDone ? C_INDIGO : "#b0b9f0",
-    sparkDone ? 2 : 1.4
-  );
-  ctx.font = `700 11.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_INDIGO;
-  ctx.fillText("CLUSTER SCALE · PYSPARK (JVM + WORKERS)", 732, 276);
-  if (sparkDone) drawPill(ctx, 1134, 264, "DONE ✓", C_PAPER, C_INDIGO, C_INDIGO);
-
-  // Physical Cluster Machinery Diagram (JVM Gears -> 4 Worker Server Blades)
-  const gearColor = sparkQueryP > 0 ? "#8b98f0" : "#e3ba68";
-  const gearStroke = sparkQueryP > 0 ? C_INDIGO : C_GOLD;
-  const gearSpin = shotT * 2.2;
-  drawGear(ctx, 768, 344, 26, 20, 10, gearSpin, gearColor, gearStroke);
-  drawGear(ctx, 812, 370, 18, 13, 8, -gearSpin * 1.25 + 0.3, gearColor, gearStroke);
-  ctx.font = `600 9.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.textAlign = "center";
-  ctx.fillText("JVM Driver", 786, 412);
-  ctx.textAlign = "left";
-
-  // Bus lines to 4 Parallel Worker Blades
-  ctx.strokeStyle = sparkQueryP > 0 ? C_INDIGO : C_MUTED;
-  ctx.lineWidth = 1.6;
-  for (let w = 0; w < 4; w++) {
-    const col = w % 2;
-    const row = Math.floor(w / 2);
-    const wx = 868 + col * 62;
-    const wy = 312 + row * 44;
-    ctx.beginPath();
-    ctx.moveTo(834, 356);
-    ctx.lineTo(wx, wy + 16);
-    ctx.stroke();
-
-    fillRoundRect(ctx, wx, wy, 52, 32, 4, C_PAPER, sparkQueryP > 0 ? C_INDIGO : C_RULE, 1.3);
-    // Activity LED on each server blade
-    const ledOn = sparkQueryP > 0 && Math.sin(t * 10 + w * 1.4) > 0;
-    ctx.fillStyle = sparkDone ? C_EMERALD : ledOn ? C_INDIGO : "#cbd5e1";
-    ctx.beginPath();
-    ctx.arc(wx + 11, wy + 16, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.font = `700 10px ${FONT_MONO}`;
-    ctx.fillStyle = C_NAVY;
-    ctx.fillText(`W${w + 1}`, wx + 22, wy + 16.5);
-  }
-  ctx.font = `600 9.5px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.textAlign = "center";
-  ctx.fillText("4 Executor Nodes", 926, 412);
-  ctx.textAlign = "left";
-
-  // Right Metrics & 2-stage bar beside Cluster Machinery
-  const sparkSec = sparkJvmP * 3.0 + sparkQueryP * 2.49;
-  ctx.font = `700 32px ${FONT_MONO}`;
-  ctx.fillStyle = C_NAVY;
-  ctx.fillText(sparkDone ? "5,492 ms" : `${(sparkSec * 1000).toFixed(0)} ms`, 1012, 324);
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText(
-    sparkDone
-      ? "Compaction clean (0 failed)"
-      : sparkQueryP > 0
-        ? "4 workers aggregating..."
-        : "Booting JVM (3,002 ms)...",
-    1012,
-    358
-  );
-  fillRoundRect(ctx, 1012, 378, 198, 14, 7, C_PAPER, C_RULE, 1);
-  if (sparkJvmP > 0) {
-    const jvmW = 198 * 0.54 * sparkJvmP;
-    fillRoundRect(ctx, 1012, 378, Math.max(10, jvmW), 14, 7, "#b58d3d");
-    if (sparkQueryP > 0) {
-      fillRoundRect(ctx, 1012 + jvmW - 2, 378, 198 * 0.46 * sparkQueryP + 2, 14, 7, C_INDIGO);
-    }
-  }
-  ctx.font = `500 11px ${FONT_SANS}`;
-  ctx.fillStyle = C_INDIGO;
-  ctx.fillText("TB scale + Iceberg compaction", 1012, 412);
-
-  // Center Parity Bridge between Bays
-  ctx.strokeStyle = parityLocked ? C_EMERALD : C_RULE;
-  ctx.lineWidth = parityLocked ? 3 : 1.5;
-  ctx.beginPath();
-  ctx.moveTo(572, 352);
-  ctx.lineTo(708, 352);
-  ctx.stroke();
-  drawPill(
-    ctx,
-    596,
-    340,
-    parityLocked ? "$0.00 DIFF" : "COMPARING",
-    C_PAPER,
-    parityLocked ? C_EMERALD : C_RULE,
-    parityLocked ? C_EMERALD : C_MUTED
-  );
-
-  // --- BOTTOM FULL-WIDTH: PHYSICAL FILING DRAWERS + LASER SCANNER (D1..D14) ---
-  fillRoundRect(ctx, 48, 470, 1184, 246, 10, C_PAPER, C_RULE, 1.3);
-  ctx.font = `700 11px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.fillText("14-DAY FILING DRAWER SCAN BENCHMARK (1,000,000 SPANS)", 74, 498);
-
-  const pProg = clamp01(pruneCycle / 0.95);
-  const pScanIdx = Math.floor(pProg * 14);
-  const iceProg = clamp01(pruneCycle / 0.48);
-  const iceScanHits = Math.floor(iceProg * 4);
-  const targetDays = [8, 9, 10, 11]; // D9..D12 raised folders
-
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_SLATE;
-  ctx.fillText("Unpartitioned Parquet (reads every drawer D1..D14)", 74, 528);
-  ctx.textAlign = "right";
-  ctx.fillText(`${Math.min(14, pScanIdx)} / 14 days  ·  39.15 ms cold`, 1206, 528);
-  ctx.textAlign = "left";
-
-  for (let d = 0; d < 14; d++) {
-    const dx = 74 + d * 62;
-    const scanned = d < pScanIdx;
-    fillRoundRect(
-      ctx,
-      dx,
-      542,
-      54,
-      38,
-      5,
-      scanned ? "#7d90a5" : C_TINT,
-      scanned ? C_SLATE : C_RULE,
-      1.2
-    );
-    ctx.textAlign = "center";
-    ctx.font = `700 11px ${FONT_MONO}`;
-    ctx.fillStyle = scanned ? C_PAPER : C_MUTED;
-    ctx.fillText(`D${d + 1}`, dx + 27, 561.5);
-  }
-  // Active slate laser scanner head on Row 1
-  if (pProg > 0 && pProg < 1) {
-    const lx = lerp(74, 74 + 13 * 62 + 54, pProg);
-    ctx.strokeStyle = C_NAVY;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(lx, 538);
-    ctx.lineTo(lx, 584);
-    ctx.stroke();
-  }
-
-  ctx.textAlign = "left";
-  ctx.font = `600 12px ${FONT_MONO}`;
-  ctx.fillStyle = C_ICE;
-  ctx.fillText("Partitioned Iceberg (only raised folders D9..D12 pulled)", 74, 614);
-  ctx.textAlign = "right";
-  ctx.fillStyle = C_EMERALD;
-  ctx.fillText(`${Math.min(4, iceScanHits)} / 14 days  ·  23.51 ms cold (1.67x faster)`, 1206, 614);
-  ctx.textAlign = "left";
-
-  let hitSoFar = 0;
-  for (let d = 0; d < 14; d++) {
-    const dx = 74 + d * 62;
-    const isTarget = targetDays.includes(d);
-    const scanned = isTarget && hitSoFar < iceScanHits;
-    if (isTarget) hitSoFar++;
-    // Raised folder physical pop (-8px up!)
-    const dy = isTarget ? 624 : 634;
-    fillRoundRect(
-      ctx,
-      dx,
-      dy,
-      54,
-      isTarget ? 48 : 42,
-      5,
-      scanned ? C_ICE : isTarget ? C_ICE_BG : "#f4f7fa",
-      isTarget ? C_ICE : "#d8e2ec",
-      isTarget ? 1.8 : 1
-    );
-    ctx.textAlign = "center";
-    ctx.font = `700 11px ${FONT_MONO}`;
-    ctx.fillStyle = scanned ? C_PAPER : isTarget ? C_ICE : C_MUTED;
-    ctx.fillText(isTarget ? `D${d + 1}` : "SKIP", dx + 27, dy + (isTarget ? 24 : 21.5));
-  }
-  // Bright teal laser beam sweeping across ONLY D9..D12
-  if (iceProg > 0 && iceProg < 1) {
-    const lx = lerp(74 + 8 * 62, 74 + 11 * 62 + 54, iceProg);
-    ctx.strokeStyle = C_ICE;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(lx, 620);
-    ctx.lineTo(lx, 676);
-    ctx.stroke();
-  }
+  ctx.fillText("→ s3://warehouse/ml_exports/grpo_pairs/dt=…/*.parquet  (span ids only)", 660, 670 + 26);
   ctx.restore();
 }
 
 function renderAct3(ctx: CanvasRenderingContext2D, t: number) {
-  const localT = t - 40.0;
-  // Horizontal camera pan from Shot 4A to Shot 4B at localT = 8.8s -> 9.8s
-  const panT = easeInOutCubic((localT - 8.8) / 1.0);
+  if (t < 49.4) {
+    renderAct3Pan(ctx, t);
+    return;
+  }
 
+  // 3B: one Iceberg table, two engines, the same dollar total
+  const bt = t - 49.4;
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
-  ctx.clip();
-
-  if (panT < 1) {
+  ctx.globalAlpha = easeOutCubic(clamp01(bt / 0.5));
+  pfTitle(ctx, "One table, two engines", "The same cost query over raw.spans_clean (100,000 spans), through one Iceberg REST catalog");
+  // the shared table in the middle
+  fillRoundRect(ctx, 60, 150, 220, 240, 16, C_ICE_BG, C_ICE, 2);
+  for (let r = 0; r < 5; r++) {
+    ctx.fillStyle = r % 2 ? "rgba(12,113,140,0.12)" : "rgba(12,113,140,0.22)";
+    ctx.fillRect(80, 200 + r * 30, 180, 22);
+  }
+  ctx.font = `800 15px ${FONT_MONO}`;
+  ctx.fillStyle = C_ICE;
+  pfCenter(ctx, "Iceberg", 170, 186);
+  ctx.font = `600 13px ${FONT_MONO}`;
+  pfCenter(ctx, "raw.spans_clean", 170, 372);
+  // race: time scaled so 5,492.62 ms takes 3.2 s of screen time
+  const SC = 3.2 / 5492.62;
+  const ms = Math.max(0, (bt - 0.6) / SC);
+  const lanes = [
+    { name: "DuckDB", total: 97.1, parts: [{ ms: 97.1, label: "query", c: C_GOLD }], y: 190 },
+    {
+      name: "PySpark local[*]",
+      total: 5492.62,
+      parts: [
+        { ms: 3002.68, label: "JVM startup", c: "#9fb0c2" },
+        { ms: 2489.94, label: "query", c: C_INDIGO },
+      ],
+      y: 300,
+    },
+  ];
+  const X0 = 320;
+  const XW = 880;
+  lanes.forEach((L) => {
+    ctx.font = `800 18px ${FONT_SANS}`;
+    ctx.fillStyle = C_NAVY;
+    ctx.fillText(L.name, X0, L.y - 12);
+    fillRoundRect(ctx, X0, L.y, XW, 50, 10, C_TINT);
+    let acc = 0;
+    L.parts.forEach((p) => {
+      const shown = Math.max(0, Math.min(p.ms, ms - acc));
+      const w = (XW * shown) / 5492.62;
+      if (w > 0) fillRoundRect(ctx, X0 + (XW * acc) / 5492.62, L.y, Math.max(6, w), 50, 8, p.c);
+      if (shown >= p.ms && p.ms > 500) {
+        ctx.font = `700 14px ${FONT_SANS}`;
+        ctx.fillStyle = "#fff";
+        ctx.fillText(`${p.label} ${pfCount(p.ms)} ms`, X0 + (XW * acc) / 5492.62 + 14, L.y + 31);
+      }
+      acc += p.ms;
+    });
+    const done = ms >= L.total;
+    ctx.font = `900 22px ${FONT_MONO}`;
+    ctx.fillStyle = done ? (L.total < 1000 ? C_GOLD : C_INDIGO) : C_MUTED;
+    const label = done ? `${L.total.toLocaleString("en-US", { minimumFractionDigits: 2 })} ms` : `${pfCount(Math.min(ms, L.total))} ms`;
+    if (L.total < 1000) ctx.fillText(label, X0 + 24, L.y + 34);
+    else pfRight(ctx, label, X0 + XW, L.y - 12);
+  });
+  // both return the same answer
+  const res = easeOutCubic(clamp01((bt - 4.1) / 0.5));
+  if (res > 0) {
     ctx.save();
-    ctx.translate(-panT * LOGICAL_W, 0);
-    drawAct3ShotA(ctx, localT, t);
+    ctx.globalAlpha *= res;
+    pfWindow(ctx, 60, 420, 760, 250, "result · both engines", false);
+    const head = ["model_name", "spans", "cost_usd"];
+    const rows = [
+      ["Qwen3-32B", "79,746", "$79.961403"],
+      ["gpt-4o", "20,254", "$94.178729"],
+      ["total", "100,000", "$174.140132"],
+    ];
+    ctx.font = `700 14px ${FONT_MONO}`;
+    ctx.fillStyle = C_MUTED;
+    head.forEach((h, i) => ctx.fillText(h, 90 + i * 240, 494));
+    rows.forEach((r, k) => {
+      ctx.font = `${k === 2 ? 800 : 500} 20px ${FONT_MONO}`;
+      ctx.fillStyle = C_NAVY;
+      r.forEach((c, i) => ctx.fillText(c, 90 + i * 240, 538 + k * 44));
+    });
     ctx.restore();
   }
-
-  if (panT > 0) {
+  pfStamp(ctx, 1030, 545, ["$0.00", "diff between engines"], C_EMERALD, bt - 5.0, 320, 150);
+  const foot = clamp01((bt - 6.2) / 0.4);
+  if (foot > 0) {
     ctx.save();
-    ctx.translate((1 - panT) * LOGICAL_W, 0);
-    drawAct3ShotB(ctx, Math.max(0, localT - 9.0), t);
+    ctx.globalAlpha *= foot;
+    ctx.font = `600 15px ${FONT_SANS}`;
+    ctx.fillStyle = C_SLATE;
+    ctx.fillText("Partitioning by (event_date, model_name): 1M-span cold scan 39.15 → 23.51 ms (1.67×)", 60, 712);
     ctx.restore();
   }
-
   ctx.restore();
 }
 
@@ -2732,6 +1566,85 @@ function renderAct4(ctx: CanvasRenderingContext2D, t: number) {
   ctx.restore();
 }
 
+/** Shot changes inside acts (film seconds); paintFrame pans between the two shots. */
+const SHOT_CUTS = [30.2, 49.4];
+
+/** Pure frame painter: no DOM, so `v4r frames` / `v4r check` can render it headless. */
+function paintFrame(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  cssW: number,
+  cssH: number,
+  chaosAge: number
+) {
+  const act = actFromTime(t);
+
+
+  // Sunlit cool observatory sky backdrop
+  const bgGrad = ctx.createRadialGradient(
+    cssW * 0.5,
+    cssH * 0.3,
+    0,
+    cssW * 0.5,
+    cssH * 0.5,
+    Math.max(cssW, cssH) * 0.78
+  );
+  bgGrad.addColorStop(0, "#f5f8fc");
+  bgGrad.addColorStop(1, "#e2ecf4");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  // Faint drafting ruler ticks along perimeter
+  ctx.fillStyle = "rgba(16, 36, 56, 0.14)";
+  for (let tx = 40; tx < cssW - 20; tx += 36) {
+    ctx.fillRect(tx, 10, 1, 5);
+    ctx.fillRect(tx, cssH - 15, 1, 5);
+  }
+
+  const scale = Math.min(cssW / LOGICAL_W, cssH / LOGICAL_H);
+  const ox = (cssW - LOGICAL_W * scale) / 2;
+  const oy = (cssH - LOGICAL_H * scale) / 2;
+
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
+
+  const drawAt = (tt: number) => {
+    const a = actFromTime(tt);
+    if (a === 0) renderAct0(ctx, tt);
+    else if (a === 1) renderAct1(ctx, tt, chaosAge);
+    else if (a === 2) renderAct2(ctx, tt);
+    else if (a === 3) renderAct3(ctx, tt);
+    else renderAct4(ctx, tt);
+  };
+  // slow camera drift: the frame is never a still slide, even while the viewer reads
+  const a0 = ACT_START_TIMES[act];
+  const a1 = act < 4 ? ACT_START_TIMES[act + 1] : TOTAL_DURATION;
+  const drift = 1 + 0.025 * clamp01((t - a0) / (a1 - a0));
+  ctx.translate(LOGICAL_W / 2, LOGICAL_H / 2);
+  ctx.scale(drift, drift);
+  ctx.translate(-LOGICAL_W / 2, -LOGICAL_H / 2);
+  // shot changes inside an act pan sideways: the old shot slides out as the new one slides in
+  const cut = SHOT_CUTS.find((b) => t >= b - 0.25 && t < b + 0.55);
+  (globalThis as { __v4rCameraMove?: boolean }).__v4rCameraMove = cut !== undefined;
+  if (cut !== undefined) {
+    const p = easeInOutCubic((t - (cut - 0.25)) / 0.8);
+    ctx.beginPath();
+    ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.clip();
+    ctx.save();
+    ctx.translate(-p * LOGICAL_W, 0);
+    drawAt(cut - 0.45);
+    ctx.restore();
+    ctx.save();
+    ctx.translate((1 - p) * LOGICAL_W, 0);
+    drawAt(Math.max(t, cut + 0.55));
+    ctx.restore();
+  } else drawAt(t);
+
+  ctx.restore();
+}
+
 export function createPanflowScene(
   canvas: HTMLCanvasElement,
   callbacks: PanflowSceneCallbacks
@@ -2764,47 +1677,10 @@ export function createPanflowScene(
   let chaosTriggeredAt = -10;
   let rafId = 0;
 
-  const drawFrame = (t: number, act: PanflowActIndex) => {
+  const drawFrame = (t: number, _act: number) => {
     const chaosAge = chaosTriggeredAt >= 0 ? Math.max(0, t - chaosTriggeredAt) : -1;
-
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Sunlit cool observatory sky backdrop
-    const bgGrad = ctx.createRadialGradient(
-      cssW * 0.5,
-      cssH * 0.3,
-      0,
-      cssW * 0.5,
-      cssH * 0.5,
-      Math.max(cssW, cssH) * 0.78
-    );
-    bgGrad.addColorStop(0, "#f5f8fc");
-    bgGrad.addColorStop(1, "#e2ecf4");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    // Faint drafting ruler ticks along perimeter
-    ctx.fillStyle = "rgba(16, 36, 56, 0.14)";
-    for (let tx = 40; tx < cssW - 20; tx += 36) {
-      ctx.fillRect(tx, 10, 1, 5);
-      ctx.fillRect(tx, cssH - 15, 1, 5);
-    }
-
-    const scale = Math.min(cssW / LOGICAL_W, cssH / LOGICAL_H);
-    const ox = (cssW - LOGICAL_W * scale) / 2;
-    const oy = (cssH - LOGICAL_H * scale) / 2;
-
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.scale(scale, scale);
-
-    if (act === 0) renderAct0(ctx, t);
-    else if (act === 1) renderAct1(ctx, t, chaosAge);
-    else if (act === 2) renderAct2(ctx, t);
-    else if (act === 3) renderAct3(ctx, t);
-    else renderAct4(ctx, t);
-
-    ctx.restore();
+    paintFrame(ctx, t, cssW, cssH, chaosAge);
   };
 
   const animate = (now: number) => {
@@ -2878,3 +1754,22 @@ export function createPanflowScene(
     },
   };
 }
+
+/**
+ * The video4repo film contract, so the CLI can render this reference film headless:
+ * `v4r frames <this file>`, `v4r check <this file>`, `v4r bundle <this file>`.
+ */
+export const film = {
+  STAGE: { w: LOGICAL_W, h: LOGICAL_H },
+  SCRIPT: ACT_START_TIMES.map((start, i) => ({ label: String(i + 1).padStart(2, "0"), start })),
+  TOTAL_DURATION,
+  TRIGGER_AT: 16.05,
+  captionAt: captionForTime,
+  renderFrame: (ctx: CanvasRenderingContext2D, t: number, w: number, h: number, triggerAge = -1) =>
+    paintFrame(ctx, t, w, h, triggerAge),
+  createScene: (canvas: HTMLCanvasElement, cb: PanflowSceneCallbacks) => {
+    const c = createPanflowScene(canvas, cb);
+    return c && { ...c, trigger: () => c.triggerChaos() };
+  },
+};
+export const { STAGE, SCRIPT, TRIGGER_AT, captionAt, renderFrame, createScene } = film;

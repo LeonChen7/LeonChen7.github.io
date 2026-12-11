@@ -14,9 +14,9 @@ import { Exp3MinibatchWidget } from "../../components/ttt/Exp3MinibatchWidget";
 import { ManifoldFoldWidget } from "../../components/ttt/ManifoldFoldWidget";
 import { RigidPlaneWidget } from "../../components/ttt/RigidPlaneWidget";
 
-Sequence modeling comes down to a single problem: compress a growing prefix $x_{1:t}$ into a state $S_t$ to predict $x_{t+1}$.
+Most of my research this semester was on agent memory, but reading the papers kept pulling me back layer by layer, from MoNe to Titans and finally to TTT, so here they are, in order.
 
-Think of the three main designs as ways to take notes during an exam:
+Sequence modeling comes down to a single problem: compress a growing prefix $x_{1:t}$ into a state $S_t$ to predict $x_{t+1}$. Think of the three main designs as ways to take notes during an exam, and the differences become vivid:
 
 - **KV Cache (Transformer):** keep the entire textbook open on the desk. Every lookup is exact, at the price of desk space and memory bandwidth growing linearly as $O(t)$.
 - **Linear attention / SSM:** bring one fixed-size sheet of tracing paper and write every new fact right on top of the old ink. Decoding stays $O(1)$, until crowded lines blur into each other.
@@ -118,13 +118,16 @@ Experiment 3 makes both the hardware curve and the normalization lesson unmistak
 - **Bare `SwiGLU` stalls online (`0.756 → 0.956`), while `SwiGLU + RMSNorm` sweeps the field.** With zero-parameter inner `RMSNorm` restoring signal scale, `SwiGLU` reaches **`0.4372`** at `b = 1`, and at the paper's mini-batch sweet spot **`b = 16`** hits **`10.73×` speedup** (`28.57 ms → 2.66 ms`) with **`MSE = 0.6557`**—more accurate than fully serial `b = 1` `TTT-MLP (SiLU)` (`0.7198`) while running an order of magnitude faster (`9.83×` for `SiLU` at `b = 16`, `0.7745` MSE).
 - **Push past `b = 64..128`** (`20.6×–35.8×` faster) and tokens late in a chunk query **stale weights** before recent facts are ever written, pushing `SiLU` MSE up to `1.032–1.156` (`0.883–0.935` for normalized `SwiGLU`).
 
-## So where does that leave things
+## A few extensions
 
-Stepping back from the equations, the entire arc collapses into one physical picture: a KV Cache stores untouched pins (`O(t)` space); linear attention tilts a rigid board (`O(1)` space, limited by rank); nonlinear TTT folds an elastic sheet via test-time gradient steps—unlocking subspace capacity and local gradient addressing at the price of chunked mini-batches and careful optimization dynamics (momentum, weight decay, normalization).
+Stepping back from the equations, the entire arc collapses into one picture full of physical intuition:
+- A KV Cache stores untouched pins (`O(t)` space).
+- Linear attention tilts a rigid board (`O(1)` space, limited by rank).
+- Nonlinear TTT folds an elastic sheet via test-time gradient steps—unlocking subspace capacity and local gradient addressing at the price of chunked mini-batches and careful optimization dynamics (momentum, weight decay, normalization).
 
 That is also why the frontier has converged toward **hybrids**: keep a small sliding or sparse **KV Cache** for exact verbatim recall of recent tokens and exact strings (UUIDs, variable names, rare numbers), and pair it with a nonlinear **fast-weight memory** (`TTT` / `Titans` / `SwiGLU` states) that compresses long-horizon semantics into a folded surface.
 
-*Bonus episode:* see how **MoNe** (`arXiv:2608.17616`) plugs a ~6.4% SwiGLU fast-weight card onto a **frozen pretrained Transformer** without retraining the backbone in [Plugging SwiGLU Memory into a Frozen Transformer](/blogs/mone-modular-neural-memory).
+*Bonus episode:* how **MoNe** (`arXiv:2608.17616`) plugs a ~6.4% SwiGLU fast-weight card onto a **frozen pretrained Transformer** without retraining the backbone: read on in [Plugging SwiGLU Memory into a Frozen Transformer](/blogs/mone-modular-neural-memory).
 
 ## References
 

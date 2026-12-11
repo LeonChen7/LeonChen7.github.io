@@ -1,17 +1,17 @@
 /**
- * Night mode for the blog pages only. The choice is kept in localStorage and
- * applied as `data-theme="dark"` on <html> while a /blogs page is open; every
- * other page stays light.
+ * Night mode for blog posts only. The choice is kept in localStorage and
+ * applied as `data-theme="dark"` on <html> while a post (/blogs/<slug>) is
+ * open; the blog list and every other page stay light.
  */
 
 export type Theme = "light" | "dark";
 
 const KEY = "blog-theme";
 
-export const isBlogPath = (pathname: string) => /^\/blogs(\/|$)/.test(pathname);
+export const isBlogPath = (pathname: string) => /^\/blogs\/[^/]+/.test(pathname);
 
-/** Runs in <head> before first paint, so a dark blog page never flashes white. */
-export const THEME_SCRIPT = `try{if(/^\\/blogs(\\/|$)/.test(location.pathname)&&localStorage.getItem("${KEY}")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}`;
+/** Runs in <head> before first paint, so a dark post never flashes white. */
+export const THEME_SCRIPT = `try{if(/^\\/blogs\\/[^/]+/.test(location.pathname)&&localStorage.getItem("${KEY}")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}`;
 
 export function readTheme(): Theme {
   try {

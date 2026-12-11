@@ -36,7 +36,7 @@ const PREVIEW_CONFIG: Record<PreviewId, PreviewConfig> = {
       },
       {
         label: "04",
-        caption: "Traffic spike shield & fault isolation · 300-req 429 burst guard + isolated RPC circuit breakers",
+        caption: "Spike shield & fault isolation · 300-request burst vs 100 req/s limit + RPC circuit breakers",
       },
       {
         label: "05",
@@ -50,23 +50,23 @@ const PREVIEW_CONFIG: Record<PreviewId, PreviewConfig> = {
     acts: [
       {
         label: "01",
-        caption: "The challenge · Squeeze an 89-word story into 12 words, or the hard gate voids reward to 0.00",
+        caption: "The game · A 0.6B clerk writes ≤ N words; one word over pays 0, even if the answers were right",
       },
       {
         label: "02",
-        caption: "No reward model · A frozen LLM answers 5 quiz questions from the telegram, then GRPO ranks 4 drafts",
+        caption: "The reader is the judge · A frozen 1.7B reader scores it; GRPO stands 4 words back from the edge",
       },
       {
         label: "03",
-        caption: "Too loose (reward hacking) · RL deletes spaces to cheat 18w as 5/12, caught by glue_guard",
+        caption: "How they got there · GRPO lurches short then settles; DPO backs off too far; PPO never moves",
       },
       {
         label: "04",
-        caption: "Too strict (metric bias) · Strict SQuAD F1 penalizes valid abbreviations like 31km → tracked via Lenient F1",
+        caption: "Scoreboard · GRPO beats truncation at every budget (+70% at 12 words), and where it still fails",
       },
       {
         label: "05",
-        caption: "telegraph-rl · 12-word benchmark & PyTorch-from-scratch Qwen3, LoRA, SFT, GRPO, DPO & PPO",
+        caption: "telegraph-rl · Qwen3, LoRA, SFT, GRPO, DPO & PPO from scratch in PyTorch",
       },
     ],
   },
@@ -80,11 +80,11 @@ const PREVIEW_CONFIG: Record<PreviewId, PreviewConfig> = {
       },
       {
         label: "02",
-        caption: "Sifting the dirty stream · Quarantine poison & dupes, recover 45m late spans & trip the 5% breaker",
+        caption: "Sifting the stream · Quarantine bad spans & dupes, recover 45m-late spans, trip the 5% breaker",
       },
       {
         label: "03",
-        caption: "The midnight deploy trap · Catch a +18% prompt drift while SCD2 locks 10 / 10 midnight sessions to pv_v1",
+        caption: "The midnight deploy · Catch a +18% prompt drift; SCD2 keeps 10 / 10 midnight sessions on pv_v1",
       },
       {
         label: "04",
@@ -92,7 +92,7 @@ const PREVIEW_CONFIG: Record<PreviewId, PreviewConfig> = {
       },
       {
         label: "05",
-        caption: "panflow (in progress) · Local-first LLM agent observability lakehouse & automated RL data flywheel",
+        caption: "panflow · Local-first LLM agent observability lakehouse & automated RL data flywheel",
       },
     ],
   },
@@ -229,15 +229,6 @@ export function ProjectPreview({ previewId, title, meta, status }: Props) {
         </div>
 
         <div className="preview__actions">
-          {previewId === "telegraph-rl" && act === 2 && (
-            <button
-              type="button"
-              className="preview__btn preview__btn--accent"
-              onClick={handleGlueGuard}
-            >
-              glue_guard
-            </button>
-          )}
           {previewId === "reelzero" && act === 3 && (
             <button
               type="button"

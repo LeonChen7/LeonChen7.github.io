@@ -1501,3 +1501,14 @@ strong {
   aspect-ratio: 16 / 9;
   max-height: calc(100vh - 150px);
 }
+
+/* ---------- blog list: folding tl;dr ---------- */
+
+.tldr .fold__toggle {
+  min-height: 0;
+}
+
+/* More air between posts than the default stack. */
+.blogs__list > * + * {
+  margin-top: 32px;
+}

@@ -15,14 +15,16 @@ import { ReachWidget } from "../../components/memory/ReachWidget";
 import { SieveWidget } from "../../components/memory/SieveWidget";
 import { ThreeHandsWidget } from "../../components/memory/ThreeHandsWidget";
 
+Heads-up: this is a wrap-up of a semester of research that didn't produce much, though I learned a few things stumbling along the way.
+
 An agent working through a stream of tasks keeps running into similar situations, and keeps failing in them. Humans are remarkably good at distilling a lesson from a mistake; an agent is confined to its own memory.
 
-Memory is really a prediction — **memory as prediction**: **similar situations will come up again, and when they do, the agent should act differently.** Everything hard about memory lives in that prediction.
+Anthropic's recent research puts it well: memory is really a prediction (**Memory as Prediction**): **similar situations will come up again, and when they do, the agent should act differently.** Everything hard about memory lives in that prediction.
 - Which situations count as similar? Predict too narrowly and a different directory name is enough to miss it; too broadly and it changes decisions that have nothing to do with the lesson.
 - How long does the prediction hold? In a household task, the cup locations the agent worked hard to learn become confident mistakes the moment it moves to another house.
 - Does the memory generalize, and is it even right? Most lessons are written by the agent itself. They read fluently, but they are drawn from one context, sometimes from a few turns of dialogue, so they may not be true, let alone carry over to future tasks.
 
-Here is the picture I will use throughout. At every step, the model's next token is a ball dropped onto a floor with one well per candidate token. The deeper the well, the more likely the token, and greedy decoding lets the ball settle in the deepest one. Memory is anything that reshapes that floor, and there are a few places to push from:
+If this topic is new to you, that's fine: this post uses one simple picture from start to finish to lay things out as clearly as I can. At every step, the model's next token is a ball dropped onto a floor with one well per candidate token. The deeper the well, the more likely the token, and greedy decoding lets the ball settle in the deepest one. Memory is anything that reshapes that floor, and there are a few places to push from:
 
 - **Retrieval.** Put retrieved text in front of the model (RAG). It is the most transparent kind of memory and the least targeted: everything in the context conditions every token.
 - **The input vectors.** Put a few learned vectors in front of the model instead of words (TIMA's latent tokens). Smaller and trained for the purpose, but they still enter where the text does.

@@ -41,7 +41,7 @@ function captionForTime(t: number): string {
     return "Instant Like (11.1 ms) · Saves to Redis memory first so users never wait for MySQL";
   }
   if (t < 21.6) {
-    return "Behind the scenes · Kafka climbs the live Trending ZSET while a 5s batch ring flushes Redis → MySQL";
+    return "Behind the scenes · Kafka re-ranks Trending live; every 5 s one batch flushes Redis → MySQL";
   }
   if (t < 27.2) {
     return "Fan-out on write · One new post ripples into 1,284 followers' inbox ZSETs in 41.0 ms";
@@ -50,7 +50,7 @@ function captionForTime(t: number): string {
     return "Traffic spike shield · 300 requests at once: Redis 100 req/s limiter blocks excess 429s live";
   }
   if (t < 37.4) {
-    return "Fault isolation · Notifications pause automatically when failing; likes & feeds stay 100% online";
+    return "Fault isolation · Notifications trip their breaker; likes & feeds stay online";
   }
   if (t < 43.2) {
     return "Smart feed · 3-way recall + live multi-factor ranking + Kafka playback QoS feedback loop";
@@ -208,6 +208,87 @@ function drawVideoCover(
   }
 
   ctx.drawImage(video, sx, sy, sw, sh, x, y, w, h);
+}
+
+/** Deterministic 0..1 noise per (index, channel), so every replay draws the same particles. */
+function hash01(i: number, k: number): number {
+  const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/** A phone playing the real demo video, with the app's like rail. Returns the heart's centre. */
+function drawGuardPhone(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: { glow: number; liked: boolean; likePop: number }
+): [number, number] {
+  if (opts.glow > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(x + w / 2, y + h / 2, h * 0.3, x + w / 2, y + h / 2, h * 0.75);
+    g.addColorStop(0, `rgba(61, 217, 235, ${0.16 * opts.glow})`);
+    g.addColorStop(1, "rgba(61, 217, 235, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - h * 0.4, y - h * 0.3, w + h * 0.8, h * 1.6);
+    ctx.restore();
+  }
+  fillRoundRect(ctx, x - 7, y - 7, w + 14, h + 14, 30, "#0d1017", "#2b3446", 2);
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 24);
+  ctx.clip();
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    drawVideoCover(ctx, video, x, y, w, h);
+  } else {
+    const grad = ctx.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, "#1a2233");
+    grad.addColorStop(1, "#06080c");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+  }
+  const scrim = ctx.createLinearGradient(0, y + h - 130, 0, y + h);
+  scrim.addColorStop(0, "rgba(0,0,0,0)");
+  scrim.addColorStop(1, "rgba(0,0,0,0.85)");
+  ctx.fillStyle = scrim;
+  ctx.fillRect(x, y + h - 130, w, 130);
+  ctx.font = "700 15px system-ui, sans-serif";
+  ctx.fillStyle = "#f5f5f5";
+  ctx.fillText("@mika", x + 16, y + h - 42);
+  ctx.font = "400 13px system-ui, sans-serif";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillText("Midnight studio", x + 16, y + h - 21);
+
+  const hx = x + w - 30;
+  const hy = y + h * 0.58;
+  if (opts.liked && opts.likePop < 1) {
+    ctx.strokeStyle = `rgba(255, 59, 92, ${(1 - opts.likePop) * 0.9})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 20 + opts.likePop * 26, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const sc = opts.liked ? 1 + Math.sin(clamp01(opts.likePop * 2) * Math.PI) * 0.25 : 1;
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.scale(sc, sc);
+  fillRoundRect(ctx, -19, -19, 38, 38, 19, "rgba(0,0,0,0.45)");
+  ctx.font = "700 19px system-ui, sans-serif";
+  ctx.fillStyle = opts.liked ? "#ff3b5c" : "#f5f5f5";
+  ctx.fillText("♥", -7.5, 7);
+  ctx.restore();
+  ctx.font = "700 12px ui-monospace, monospace";
+  ctx.fillStyle = "#f5f5f5";
+  const cnt = opts.liked ? "1,401" : "1,400";
+  ctx.fillText(cnt, hx - ctx.measureText(cnt).width / 2, hy + 36);
+  ctx.restore();
+  return [hx, hy];
+}
+
+function drawCenteredText(ctx: CanvasRenderingContext2D, text: string, cx: number, y: number) {
+  ctx.fillText(text, cx - ctx.measureText(text).width / 2, y);
 }
 
 function cubicPoint(
@@ -725,212 +806,193 @@ function renderAct1(
     return;
   }
 
-  // Beat 1B (8.45 -> 15.4s, 6.95s): Unhurried Kinetic Hop Flow + Plain & Tech Waterfall
+  // Beat 1B (8.45 -> 15.4s, 6.95s): the 11.1 ms like, replayed in slow motion
   const localT = t - 8.45;
   const enter = easeOutExpo(localT / 0.5);
   ctx.save();
   ctx.globalAlpha = enter;
 
-  // Top Trace Header Bar
-  fillRoundRect(ctx, 44, 34, LOGICAL_W - 88, 78, 16, "#101319", "#242b38", 1.5);
-  drawBadge(ctx, 64, 53, "♥", "#ff3b5c", 40, 40);
-  ctx.font = "800 24px system-ui, -apple-system, sans-serif";
+  ctx.font = "800 30px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("Instant Like — 11.1 ms", 120, 68);
-  ctx.font = "500 15px system-ui, -apple-system, sans-serif";
+  ctx.fillText("One like, replayed in slow motion", 60, 74);
+  ctx.font = "500 17px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText(
-    "Don't make users wait for the database  ·  gateway → interaction.rpc → Redis Lua",
-    120,
-    94
-  );
+  ctx.fillText("Tap to red heart in 11.1 ms. The database is not on the path.", 60, 104);
 
-  fillRoundRect(ctx, LOGICAL_W - 252, 50, 188, 46, 23, "rgba(61,217,235,0.14)", "#3dd9eb", 1.5);
-  ctx.font = "800 20px ui-monospace, Menlo, monospace";
-  ctx.fillStyle = "#3dd9eb";
-  ctx.fillText("11.1 ms total", LOGICAL_W - 232, 80);
-
-  // Upper Stage: 4-Node Sync Hop Flow
-  fillRoundRect(ctx, 44, 132, LOGICAL_W - 88, 206, 18, "#0b0e14", "#1f2633", 1.5);
-  ctx.font = "700 13px ui-monospace, Menlo, monospace";
-  ctx.fillStyle = "#64748b";
-  ctx.fillText("WHAT HAPPENS WHILE YOUR FINGER LIFTS OFF THE SCREEN", 72, 166);
-
-  const nodes = [
-    { x: 145, code: "UI", name: "Your Tap", sub: "Next.js · tap ♥", ms: "0.0 ms", tone: "#ff3b5c" },
-    {
-      x: 465,
-      code: "GW",
-      name: "Front Door",
-      sub: "gateway :8888 · auth",
-      ms: "0.6 ms",
-      tone: "#3dd9eb",
-    },
-    {
-      x: 785,
-      code: "IN",
-      name: "Like Service",
-      sub: "interaction.rpc · gRPC",
-      ms: "4.8 ms",
-      tone: "#3dd9eb",
-    },
-    {
-      x: 1105,
-      code: "RD",
-      name: "Fast Memory",
-      sub: "Redis 7 · Lua atomic",
-      ms: "1.9 ms",
-      tone: "#a78bfa",
-    },
+  // trace time (ms) <-> scene time: 11.1 ms is played over 3.6 s
+  const T0 = 0.6;
+  const SPAN = 3.6;
+  const ms = clamp01((localT - T0) / SPAN) * 11.1;
+  const PH = { x: 70, y: 160, w: 236, h: 420 };
+  const heart: [number, number] = [PH.x + PH.w - 30, PH.y + PH.h * 0.58];
+  const LINE_Y = heart[1];
+  const ST = [
+    { x: 520, code: "GW", name: "Gateway", sub: "login & rate limit", took: "0.6 ms", tone: "#3dd9eb", at: 0.8 },
+    { x: 790, code: "IN", name: "Like service", sub: "interaction.rpc", took: "4.8 ms", tone: "#3dd9eb", at: 2.2 },
+    { x: 1070, code: "RD", name: "Redis", sub: "atomic +1 in memory", took: "1.9 ms", tone: "#a78bfa", at: 3.8 },
   ];
+  // where the request is, keyed by trace ms: out to Redis and back the same way
+  const KEYS: [number, number][] = [
+    [0, heart[0]], [0.8, ST[0].x], [1.4, ST[0].x], [2.2, ST[1].x], [3.0, ST[1].x], [3.8, ST[2].x],
+    [5.7, ST[2].x], [6.5, ST[1].x], [8.0, ST[1].x], [8.8, ST[0].x], [9.4, ST[0].x], [11.1, heart[0]],
+  ];
+  const xAt = (m: number) => {
+    for (let k = 1; k < KEYS.length; k++) {
+      if (m <= KEYS[k][0]) {
+        const [m0, x0] = KEYS[k - 1];
+        const [m1, x1] = KEYS[k];
+        return lerp(x0, x1, easeInOutCubic((m - m0) / Math.max(1e-6, m1 - m0)));
+      }
+    }
+    return heart[0];
+  };
+  const running = localT >= T0 && ms < 11.1;
+  const arrived = ms >= 11.1;
 
-  // Connecting rails
-  ctx.strokeStyle = "#222a38";
+  // the rail
+  ctx.strokeStyle = "#1f2735";
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(nodes[0].x, 240);
-  ctx.lineTo(nodes[3].x, 240);
+  ctx.moveTo(heart[0] + 22, LINE_Y);
+  ctx.lineTo(ST[2].x, LINE_Y);
   ctx.stroke();
 
-  // Calm 2.8s cyan comet round-trip
-  const cycle = (localT / 2.8) % 1;
-  const tripX =
-    cycle < 0.6
-      ? lerp(nodes[0].x, nodes[3].x, easeInOutCubic(cycle / 0.6))
-      : lerp(nodes[3].x, nodes[0].x, easeInOutCubic((cycle - 0.6) / 0.4));
-
-  ctx.strokeStyle = "rgba(61, 217, 235, 0.55)";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(nodes[0].x, 240);
-  ctx.lineTo(tripX, 240);
-  ctx.stroke();
-
-  // Comet head
-  ctx.fillStyle = "#3dd9eb";
-  ctx.beginPath();
-  ctx.arc(tripX, 240, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(61, 217, 235, 0.25)";
-  ctx.beginPath();
-  ctx.arc(tripX, 240, 18, 0, Math.PI * 2);
-  ctx.fill();
-
-  const hopReveal = clamp01(localT / 1.8);
-  nodes.forEach((n, idx) => {
-    const lit = hopReveal >= idx / 3.4;
-    fillRoundRect(
-      ctx,
-      n.x - 110,
-      196,
-      220,
-      114,
-      14,
-      lit ? "#141923" : "#0e1118",
-      lit ? n.tone : "#232a36",
-      lit ? 2 : 1.5
-    );
-    drawBadge(ctx, n.x - 92, 214, n.code, n.tone, 38, 34);
-    ctx.font = "700 17px system-ui, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText(n.name, n.x - 42, 237);
-    ctx.font = "500 13px ui-monospace, monospace";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(n.sub, n.x - 92, 274);
-    ctx.font = "700 14px ui-monospace, monospace";
-    ctx.fillStyle = n.tone;
-    ctx.fillText(n.ms, n.x - 92, 296);
-  });
-
-  // Lower Stage: Gantt Waterfall
-  fillRoundRect(ctx, 44, 358, LOGICAL_W - 88, 286, 18, "#0b0e14", "#1f2633", 1.5);
-  ctx.font = "700 15px system-ui, sans-serif";
-  ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("Where the 11.1 ms went", 72, 394);
-  ctx.font = "500 13px ui-monospace, monospace";
-  ctx.fillStyle = "#64748b";
-  ctx.fillText("TIMELINE  (0 ms ────────────────────────────────────────────────▶ 11.1 ms)", 480, 394);
-
-  const spans = [
-    {
-      label: "gateway · check login & rate limit",
-      start: 0.0,
-      dur: 0.16,
-      ms: "0.6 ms",
-      tone: "#3dd9eb",
-    },
-    {
-      label: "interaction.rpc · handle LikeVideo",
-      start: 0.14,
-      dur: 0.68,
-      ms: "4.8 ms",
-      tone: "#3dd9eb",
-    },
-    {
-      label: "redis · atomic save in memory (Lua)",
-      start: 0.28,
-      dur: 0.34,
-      ms: "1.9 ms",
-      tone: "#a78bfa",
-    },
-    {
-      label: "mysql · skipped on hot path (saved later)",
-      start: 0.65,
-      dur: 0.0,
-      ms: "0.0 ms",
-      tone: "#3ddc97",
-    },
-  ];
-
-  const barAnim = easeOutExpo((localT - 0.8) / 1.6);
-  spans.forEach((sp, i) => {
-    const ry = 446 + i * 48;
-    ctx.font = "600 15px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = sp.dur === 0 ? "#3ddc97" : "#e2e8f0";
-    ctx.fillText(sp.label, 72, ry);
-
-    const trackX = 480;
-    const trackW = 600;
-    fillRoundRect(ctx, trackX, ry - 15, trackW, 20, 6, "#131822");
-    if (sp.dur > 0) {
-      fillRoundRect(
-        ctx,
-        trackX + sp.start * trackW,
-        ry - 15,
-        Math.max(12, sp.dur * trackW * barAnim),
-        20,
-        6,
-        sp.tone
-      );
-    }
-
-    ctx.font = "700 15px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = sp.tone;
-    ctx.fillText(sp.ms, 1110, ry);
-  });
-
-  // Bottom Amber Teaser Strip (appears at t = 12.2s, ~3.2s read time)
-  const teaserSlide = easeOutExpo((t - 12.2) / 0.65);
+  // MySQL sits off the path, dim: likes are saved there later, in a batch
+  const DB = { x: ST[1].x, y: 610 };
   ctx.save();
-  ctx.globalAlpha = enter * teaserSlide;
-  fillRoundRect(
-    ctx,
-    44,
-    664,
-    LOGICAL_W - 88,
-    58,
-    14,
-    "rgba(255, 176, 32, 0.12)",
-    "#ffb020",
-    1.5
-  );
+  ctx.setLineDash([6, 8]);
+  ctx.strokeStyle = "#2a3242";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(ST[1].x, LINE_Y + 62);
+  ctx.lineTo(DB.x, DB.y - 46);
+  ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = "#3a4456";
+  ctx.lineWidth = 2;
+  ctx.fillStyle = "#0b0e14";
+  ctx.beginPath();
+  ctx.arc(DB.x, DB.y, 40, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  ctx.font = "800 17px ui-monospace, monospace";
+  ctx.fillStyle = "#4b5568";
+  drawCenteredText(ctx, "DB", DB.x, DB.y + 6);
+  ctx.font = "700 16px system-ui, sans-serif";
+  ctx.fillStyle = "#64748b";
+  ctx.fillText("MySQL", DB.x + 58, DB.y - 4);
+  ctx.font = "500 14px system-ui, sans-serif";
+  ctx.fillText("not on the path · saved later in a batch", DB.x + 58, DB.y + 18);
+
+  // stations
+  ST.forEach((s) => {
+    const reached = ms >= s.at;
+    const inside = running && Math.abs(xAt(ms) - s.x) < 4;
+    if (inside) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(s.x, LINE_Y, 20, s.x, LINE_Y, 120);
+      g.addColorStop(0, s.tone === "#a78bfa" ? "rgba(167, 139, 250, 0.35)" : "rgba(61, 217, 235, 0.3)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(s.x - 130, LINE_Y - 130, 260, 260);
+      ctx.restore();
+    }
+    ctx.fillStyle = reached ? "#131922" : "#0d1017";
+    ctx.strokeStyle = reached ? s.tone : "#273042";
+    ctx.lineWidth = reached ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(s.x, LINE_Y, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = "800 22px ui-monospace, monospace";
+    ctx.fillStyle = reached ? s.tone : "#4b5568";
+    drawCenteredText(ctx, s.code, s.x, LINE_Y + 8);
+    ctx.font = "700 18px system-ui, sans-serif";
+    ctx.fillStyle = reached ? "#f5f5f5" : "#64748b";
+    drawCenteredText(ctx, s.name, s.x, LINE_Y + 92);
+    ctx.font = "500 14px system-ui, sans-serif";
+    ctx.fillStyle = "#94a3b8";
+    drawCenteredText(ctx, s.sub, s.x, LINE_Y + 114);
+    if (reached) {
+      ctx.font = "800 16px ui-monospace, monospace";
+      ctx.fillStyle = s.tone;
+      drawCenteredText(ctx, s.took, s.x, LINE_Y - 76);
+    }
+  });
+
+  // Redis: the like count flips the moment the request gets there
+  const flip = clamp01((ms - 3.9) / 0.5);
+  ctx.font = "800 34px ui-monospace, Menlo, monospace";
+  const rdY = LINE_Y - 150;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ST[2].x - 90, rdY - 36, 180, 48);
+  ctx.clip();
+  ctx.fillStyle = "#94a3b8";
+  drawCenteredText(ctx, "1,400", ST[2].x, rdY - flip * 44);
+  ctx.fillStyle = "#c4b5fd";
+  drawCenteredText(ctx, "1,401", ST[2].x, rdY + 44 - flip * 44);
+  ctx.restore();
+  ctx.font = "600 13px ui-monospace, monospace";
+  ctx.fillStyle = "#64748b";
+  drawCenteredText(ctx, "likes", ST[2].x, rdY + 30);
+
+  // the request: a comet with a short trail
+  if (running) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    for (let k = 10; k >= 1; k--) {
+      const a = xAt(Math.max(0, ms - k * 0.09));
+      const b = xAt(Math.max(0, ms - (k - 1) * 0.09));
+      ctx.strokeStyle = `rgba(61, 217, 235, ${0.5 * (1 - k / 10)})`;
+      ctx.lineWidth = 7 * (1 - k / 12);
+      ctx.beginPath();
+      ctx.moveTo(a, LINE_Y);
+      ctx.lineTo(b, LINE_Y);
+      ctx.stroke();
+    }
+    const x = xAt(ms);
+    const g = ctx.createRadialGradient(x, LINE_Y, 0, x, LINE_Y, 26);
+    g.addColorStop(0, "rgba(220, 250, 255, 1)");
+    g.addColorStop(0.35, "rgba(61, 217, 235, 0.7)");
+    g.addColorStop(1, "rgba(61, 217, 235, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, LINE_Y, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // the phone: the heart turns red when the reply arrives
+  drawGuardPhone(ctx, video, PH.x, PH.y, PH.w, PH.h, {
+    glow: arrived ? 1 - clamp01((localT - T0 - SPAN) / 1.2) : 0,
+    liked: arrived,
+    likePop: clamp01((localT - T0 - SPAN) / 0.6),
+  });
+
+  // the stopwatch
+  ctx.font = "800 52px ui-monospace, Menlo, monospace";
+  ctx.fillStyle = arrived ? "#3dd9eb" : "#f5f5f5";
+  const sw = `${ms.toFixed(1)} ms`;
+  ctx.fillText(sw, LOGICAL_W - 60 - ctx.measureText(sw).width, 86);
+  ctx.font = "500 14px system-ui, sans-serif";
+  ctx.fillStyle = "#64748b";
+  const swl = "played 320× slower";
+  ctx.fillText(swl, LOGICAL_W - 60 - ctx.measureText(swl).width, 110);
+
+  // teaser into act 3
+  const teaserSlide = easeOutExpo((localT - 4.9) / 0.65);
+  ctx.save();
+  ctx.globalAlpha = enter * clamp01(teaserSlide);
+  fillRoundRect(ctx, 44, 674, LOGICAL_W - 88, 52, 14, "rgba(255, 176, 32, 0.12)", "#ffb020", 1.5);
   ctx.font = "700 17px system-ui, sans-serif";
   ctx.fillStyle = "#ffb020";
-  ctx.fillText(
-    "The heart is already red — next, watch background workers finish saving safely  ›",
-    72,
-    699
-  );
+  ctx.fillText("The heart is already red. Next: the work that happens after the reply  ›", 72, 706);
   ctx.restore();
 
   ctx.restore();
@@ -939,403 +1001,394 @@ function renderAct1(
 // ===========================================================================
 // ACT 2: Pipelines — Live Kafka Rank Climb, 5s Batch Ring & Radial Fan-Out (15.4 -> 27.2s)
 // ===========================================================================
-function renderAct2(ctx: CanvasRenderingContext2D, t: number) {
-  // Beat 2A (15.4 -> 21.6s, 6.2s): Dual-Track Live Background Machinery
+/** A small video-card thumbnail: the real video for the hero, a tinted gradient for the others. */
+function drawThumb(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tint: [string, string]
+) {
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.clip();
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    drawVideoCover(ctx, video, x, y, w, h);
+  } else {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, tint[0]);
+    g.addColorStop(1, tint[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+function renderAct2(ctx: CanvasRenderingContext2D, t: number, video: HTMLVideoElement | null) {
+  // Beat 2A (15.4 -> 21.6s, 6.2s): Trending re-ranks from Kafka events, then the 5 s batch syncer
   if (t < 21.6) {
     const localT = t - 15.4;
     const enter = easeOutExpo(localT / 0.45);
-    ctx.save();
-    ctx.globalAlpha = enter;
+    const SPLIT = 3.2;
+    const partA = 1 - clamp01((localT - SPLIT + 0.25) / 0.35);
+    const partB = clamp01((localT - SPLIT) / 0.35);
 
-    // Header
-    fillRoundRect(ctx, 44, 34, LOGICAL_W - 88, 76, 16, "#101319", "#242b38", 1.5);
-    drawBadge(ctx, 64, 52, "KF", "#ffb020", 40, 40);
-    ctx.font = "800 24px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("Work Continues Behind the Scenes", 120, 67);
-    ctx.font = "500 15px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(
-      "Your phone already got 200 OK (11.1 ms) — Kafka & a 5s batch syncer finish the heavy work",
-      120,
-      92
-    );
+    // --- part A: Trending ---
+    if (partA > 0) {
+      ctx.save();
+      ctx.globalAlpha = enter * partA;
+      ctx.font = "800 30px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#f5f5f5";
+      ctx.fillText("After the reply, Trending re-ranks", 60, 74);
+      ctx.font = "500 17px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("Kafka carries each like to video.rpc, which updates the Trending scores in Redis", 60, 104);
 
-    fillRoundRect(ctx, LOGICAL_W - 246, 51, 182, 42, 21, "rgba(61, 220, 151, 0.14)", "#3ddc97", 1.4);
-    ctx.font = "800 15px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#3ddc97";
-    ctx.fillText("♥ 1,401 · 200 OK", LOGICAL_W - 224, 77);
-
-    // TRACK 1 (Upper Band: y = 130..404): Live Kafka Partition Stream -> Live Re-Ordering Leaderboard
-    // Left Half: Kafka 3-Partition Conveyor Belt
-    fillRoundRect(ctx, 44, 130, 592, 274, 18, "#0b0e14", "#1f2633", 1.5);
-    ctx.font = "700 12px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#ffb020";
-    ctx.fillText("TRACK 1 · KAFKA EVENT STREAM (like-events)", 70, 164);
-
-    const beltLabels = ["P0", "P1", "P2"];
-    const packetLabels = ["vid:v_01", "trace:7a3f", "hot:+1"];
-    for (let i = 0; i < 3; i++) {
-      const ly = 216 + i * 58;
-      fillRoundRect(ctx, 70, ly - 15, 42, 30, 6, "#171c26", "#ffb020", 1.2);
-      ctx.font = "700 12px ui-monospace, Menlo, monospace";
-      ctx.fillStyle = "#ffb020";
-      ctx.fillText(beltLabels[i], 82, ly + 4);
-
-      // Conveyor track
-      ctx.strokeStyle = "#262f40";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(120, ly);
-      ctx.lineTo(448, ly);
-      ctx.stroke();
-
-      // Animated moving message packet
-      const u = (localT * 0.52 + i * 0.34) % 1;
-      const px = lerp(136, 424, u);
-      fillRoundRect(ctx, px - 42, ly - 13, 84, 26, 6, "#1e170d", "#ffb020", 1.3);
-      ctx.font = "700 11px ui-monospace, Menlo, monospace";
-      ctx.fillStyle = "#ffb020";
-      ctx.fillText(packetLabels[i], px - 30, ly + 4);
-    }
-
-    // Consumer Box on right side of Track 1 Left
-    fillRoundRect(ctx, 466, 198, 144, 152, 14, "#141923", "#ffb020", 1.8);
-    drawBadge(ctx, 518, 218, "VI", "#ffb020", 40, 34);
-    ctx.font = "700 15px system-ui, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("video.rpc", 502, 276);
-    ctx.font = "500 12px ui-monospace, monospace";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("updates hot ZSET", 482, 300);
-    ctx.fillStyle = "#ffb020";
-    ctx.fillText("+212 ms async", 490, 326);
-
-    // Right Half: LIVE TRENDING LEADERBOARD (Midnight studio overtakes #3 -> #1!)
-    fillRoundRect(ctx, 656, 130, 580, 274, 18, "#0b0e14", "#1f2633", 1.5);
-    ctx.font = "700 12px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#3dd9eb";
-    ctx.fillText("LIVE TRENDING LEADERBOARD  ·  Redis ZSET RE-SCORING", 682, 164);
-
-    const climb = easeInOutCubic((localT - 1.1) / 1.4);
-    const slotY = [214, 278, 342];
-    const items = [
-      {
-        title: "Lake light · @claire",
-        likes: "1,398 ♥",
-        y: lerp(slotY[0], slotY[1], climb),
-        hero: false,
-      },
-      {
-        title: "Night drive · @sam",
-        likes: "1,390 ♥",
-        y: lerp(slotY[1], slotY[2], climb),
-        hero: false,
-      },
-      {
-        title: "Midnight studio · @mika",
-        likes: climb > 0.3 ? "1,401 ♥" : "1,400 ♥",
-        y: lerp(slotY[2], slotY[0], climb),
-        hero: true,
-      },
-    ];
-
-    // Draw non-hero first so hero slides cleanly on top
-    const ordered = [...items.filter((it) => !it.hero), ...items.filter((it) => it.hero)];
-    ordered.forEach((it) => {
-      const rankNum = it.hero ? (climb > 0.65 ? "#1" : climb > 0.25 ? "#2" : "#3") : it.title.startsWith("Lake") ? (climb > 0.65 ? "#2" : "#1") : (climb > 0.65 ? "#3" : "#2");
-      fillRoundRect(
-        ctx,
-        682,
-        it.y - 24,
-        528,
-        48,
-        10,
-        it.hero && climb > 0.2 ? "#161d2b" : "#11161f",
-        it.hero && climb > 0.5 ? "#ffb020" : "#222b3a",
-        it.hero && climb > 0.5 ? 1.8 : 1.2
-      );
-      ctx.font = "800 14px ui-monospace, Menlo, monospace";
-      ctx.fillStyle = it.hero && climb > 0.5 ? "#ffb020" : "#64748b";
-      ctx.fillText(rankNum, 700, it.y + 5);
-
-      ctx.font = it.hero ? "700 15px system-ui, sans-serif" : "500 15px system-ui, sans-serif";
-      ctx.fillStyle = it.hero ? "#f5f5f5" : "#cbd5e1";
-      ctx.fillText(it.title, 742, it.y + 5);
-
-      if (it.hero && climb > 0.7) {
-        fillRoundRect(ctx, 1020, it.y - 12, 62, 24, 12, "rgba(255, 176, 32, 0.18)", "#ffb020", 1);
-        ctx.font = "800 12px ui-monospace, monospace";
-        ctx.fillStyle = "#ffb020";
-        ctx.fillText("▲ +2", 1034, it.y + 4);
-      }
-
-      ctx.font = "700 13px ui-monospace, Menlo, monospace";
-      ctx.fillStyle = it.hero ? "#ff3b5c" : "#94a3b8";
-      ctx.fillText(it.likes, 1114, it.y + 5);
-    });
-
-    // TRACK 2 (Lower Band: y = 424..718): Redis Write-Behind Buffer -> 5s Ring -> Single MySQL Batch Flush
-    fillRoundRect(ctx, 44, 424, LOGICAL_W - 88, 294, 18, "#0b0e14", "#1f2633", 1.5);
-    ctx.font = "700 12px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#a78bfa";
-    ctx.fillText("TRACK 2 · REDIS WRITE-BEHIND BUFFER → 5-SECOND MYSQL BATCH SYNCER", 72, 458);
-
-    // Stage A: Redis Dirty Buffer
-    fillRoundRect(ctx, 72, 480, 390, 210, 14, "#121622", "#a78bfa", 1.5);
-    drawBadge(ctx, 92, 498, "RD", "#a78bfa", 36, 30);
-    ctx.font = "700 16px system-ui, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("Redis dirty write buffer", 140, 519);
-    ctx.font = "400 13px system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("Absorbs bursty likes in memory — zero DB locks", 92, 548);
-
-    const dirtyChips = ["v_01 +1", "v_09 +1", "v_04 +1", "v_12 +1"];
-    const flushed = localT >= 3.6;
-    const chipReveal = Math.min(4, Math.max(1, Math.floor(localT / 0.75) + 1));
-    dirtyChips.forEach((lbl, idx) => {
-      const cx = 92 + (idx % 2) * 176;
-      const cy = 576 + Math.floor(idx / 2) * 46;
-      const visible = idx < chipReveal && !flushed;
-      fillRoundRect(
-        ctx,
-        cx,
-        cy,
-        160,
-        34,
-        8,
-        visible ? "rgba(167, 139, 250, 0.16)" : "#151a26",
-        visible ? "#a78bfa" : "#222938",
-        1.2
-      );
-      ctx.font = "700 13px ui-monospace, monospace";
-      ctx.fillStyle = visible ? "#e9d5ff" : "#475569";
-      ctx.fillText(flushed ? "flushed ✓" : lbl, cx + 18, cy + 21);
-    });
-
-    // Stage B: 5s Countdown Ring (Center)
-    const ringX = 640;
-    const ringY = 585;
-    const syncP = clamp01(localT / 3.6);
-
-    ctx.strokeStyle = "#1e2533";
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(ringX, ringY, 64, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = flushed ? "#3ddc97" : "#a78bfa";
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(ringX, ringY, 64, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * syncP);
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.font = "800 22px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = flushed ? "#3ddc97" : "#f5f5f5";
-    ctx.fillText(flushed ? "FLUSH ✓" : `${Math.max(0.1, (1 - syncP) * 5).toFixed(1)}s`, ringX, ringY + 4);
-    ctx.font = "600 11px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(flushed ? "BATCH SENT" : "5s SYNCER", ringX, ringY + 26);
-    ctx.textAlign = "left";
-
-    // Connecting rails to/from ring
-    ctx.strokeStyle = "#262f40";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(462, ringY);
-    ctx.lineTo(564, ringY);
-    ctx.moveTo(716, ringY);
-    ctx.lineTo(818, ringY);
-    ctx.stroke();
-
-    if (flushed) {
-      const shootP = clamp01((localT - 3.6) / 0.55);
-      const bx = lerp(716, 810, shootP);
-      ctx.fillStyle = "#3ddc97";
-      ctx.beginPath();
-      ctx.arc(bx, ringY, 7, 0, Math.PI * 2);
+      // the Kafka pipe with like events flowing through it
+      const PIPE_Y = 400;
+      ctx.save();
+      const pg = ctx.createLinearGradient(0, PIPE_Y - 26, 0, PIPE_Y + 26);
+      pg.addColorStop(0, "#1d1910");
+      pg.addColorStop(0.5, "#2a2214");
+      pg.addColorStop(1, "#15120b");
+      fillRoundRect(ctx, 50, PIPE_Y - 26, 380, 52, 26, "#000", "#5c4517", 1.5);
+      roundRect(ctx, 50, PIPE_Y - 26, 380, 52, 26);
+      ctx.fillStyle = pg;
       ctx.fill();
+      ctx.restore();
+      ctx.font = "700 15px ui-monospace, monospace";
+      ctx.fillStyle = "#ffb020";
+      ctx.fillText("Kafka · like-events", 60, PIPE_Y - 44);
+      ctx.font = "500 13px ui-monospace, monospace";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("video.rpc consumes · +212 ms, async", 60, PIPE_Y + 56);
+
+      const HERO_X = 520;
+      const SLOT_Y = [170, 322, 474];
+      const climb = easeInOutCubic(clamp01((localT - 1.25) / 1.1));
+      let hits = 0;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let k = 0; k < 7; k++) {
+        const start = 0.25 + k * 0.2;
+        const u = (localT - start) / 0.75;
+        if (u < 0 || u > 1.15) continue;
+        if (u >= 1) {
+          hits++;
+          continue;
+        }
+        // through the pipe, then a short hop into the hero card wherever it is
+        const heroY = lerp(SLOT_Y[2], SLOT_Y[0], climb) + 65;
+        const px = u < 0.6 ? lerp(70, 430, u / 0.6) : lerp(430, HERO_X + 8, (u - 0.6) / 0.4);
+        const py = u < 0.6 ? PIPE_Y : lerp(PIPE_Y, heroY, easeInOutCubic((u - 0.6) / 0.4));
+        const g = ctx.createRadialGradient(px, py, 0, px, py, 22);
+        g.addColorStop(0, "rgba(255, 210, 120, 0.95)");
+        g.addColorStop(1, "rgba(255, 176, 32, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "700 14px system-ui, sans-serif";
+        ctx.fillStyle = "#1a1200";
+        ctx.fillText("♥", px - 5.5, py + 5);
+      }
+      ctx.restore();
+      for (let k = 0; k < 7; k++) if (localT - (0.25 + k * 0.2) >= 0.75) hits++;
+      hits = Math.min(7, hits);
+
+      const cards = [
+        { title: "Lake light", by: "@claire", likes: 1398, from: 0, to: 1, tint: ["#2b4a6b", "#0f1a29"] as [string, string] },
+        { title: "Night drive", by: "@sam", likes: 1390, from: 1, to: 2, tint: ["#4a2b5c", "#150d1f"] as [string, string] },
+        { title: "Midnight studio", by: "@mika", likes: 1394, from: 2, to: 0, tint: ["#5c3a1a", "#1f140a"] as [string, string], hero: true },
+      ];
+      const order = [cards[0], cards[1], cards[2]];
+      order.forEach((c) => {
+        const y = lerp(SLOT_Y[c.from], SLOT_Y[c.to], climb);
+        const hero = !!c.hero;
+        const rank = hero ? (climb > 0.55 ? 1 : climb > 0.2 ? 2 : 3) : climb > 0.55 ? c.to + 1 : c.from + 1;
+        const lit = hero && climb > 0.5;
+        if (lit) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const g = ctx.createRadialGradient(HERO_X + 350, y + 65, 40, HERO_X + 350, y + 65, 380);
+          g.addColorStop(0, "rgba(255, 176, 32, 0.16)");
+          g.addColorStop(1, "rgba(255, 176, 32, 0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(HERO_X - 40, y - 120, 780, 370);
+          ctx.restore();
+        }
+        fillRoundRect(ctx, HERO_X, y, 700, 130, 16, hero ? "#161b26" : "#10141c", lit ? "#ffb020" : "#232b3a", lit ? 2.5 : 1.5);
+        ctx.font = "800 40px ui-monospace, Menlo, monospace";
+        ctx.fillStyle = lit ? "#ffb020" : "#475569";
+        ctx.fillText(`#${rank}`, HERO_X + 24, y + 80);
+        drawThumb(ctx, hero ? video : null, HERO_X + 110, y + 14, 60, 102, c.tint);
+        ctx.font = "700 22px system-ui, sans-serif";
+        ctx.fillStyle = "#f5f5f5";
+        ctx.fillText(c.title, HERO_X + 196, y + 56);
+        ctx.font = "500 16px system-ui, sans-serif";
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(c.by, HERO_X + 196, y + 84);
+        const likes = c.likes + (hero ? hits : 0);
+        ctx.font = "700 20px ui-monospace, monospace";
+        ctx.fillStyle = hero ? "#ff3b5c" : "#94a3b8";
+        const ls = `♥ ${likes.toLocaleString("en-US")}`;
+        ctx.fillText(ls, HERO_X + 676 - ctx.measureText(ls).width, y + 72);
+        if (lit) {
+          fillRoundRect(ctx, HERO_X + 470, y + 50, 74, 30, 15, "rgba(255, 176, 32, 0.18)", "#ffb020", 1.2);
+          ctx.font = "800 14px ui-monospace, monospace";
+          ctx.fillStyle = "#ffb020";
+          ctx.fillText("▲ +2", HERO_X + 486, y + 70);
+        }
+      });
+      ctx.restore();
     }
 
-    // Stage C: MySQL Batch Persistence
-    const mysqlReady = localT >= 4.05;
-    fillRoundRect(
-      ctx,
-      818,
-      480,
-      390,
-      210,
-      14,
-      mysqlReady ? "#0f1c18" : "#121622",
-      mysqlReady ? "#3ddc97" : "#252e3d",
-      mysqlReady ? 2 : 1.5
-    );
-    drawBadge(ctx, 838, 498, "DB", mysqlReady ? "#3ddc97" : "#64748b", 36, 30);
-    ctx.font = "700 16px system-ui, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("MySQL disk persistence", 886, 519);
+    // --- part B: the 5 s batch syncer ---
+    if (partB > 0) {
+      const bT = localT - SPLIT;
+      ctx.save();
+      ctx.globalAlpha = enter * partB;
+      ctx.font = "800 30px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#f5f5f5";
+      ctx.fillText("Every 5 s, one batch write to MySQL", 60, 74);
+      ctx.font = "500 17px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("Like counts pile up in Redis; a syncer saves them all in a single query", 60, 104);
 
-    ctx.font = "600 15px system-ui, sans-serif";
-    ctx.fillStyle = mysqlReady ? "#3ddc97" : "#94a3b8";
-    ctx.fillText(
-      mysqlReady ? "Batch written ✓  (4 counters in 1 SQL query)" : "Standby — zero hot-path writes",
-      838,
-      572
-    );
-    ctx.font = "400 14px system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("100 user taps turn into 1 calm disk write", 838, 604);
-    ctx.fillText("Trace IDs travel across Kafka headers end-to-end.", 838, 630);
+      const RING = { x: 640, y: 420, r: 96 };
+      const COUNT_END = 1.7;
+      const sync = clamp01(bT / COUNT_END);
+      const flushT = bT - COUNT_END;
+      const BUCKET = { x: 110, y: 250, w: 330, h: 340 };
+      const DBX = { x: 990, y: 300, w: 200, h: 240 };
 
-    if (mysqlReady) {
-      fillRoundRect(ctx, 838, 646, 146, 26, 13, "rgba(61, 220, 151, 0.18)", "#3ddc97", 1.2);
-      ctx.font = "700 12px ui-monospace, monospace";
-      ctx.fillStyle = "#3ddc97";
-      ctx.fillText("DURABLE ON DISK ✓", 850, 663);
+      // Redis bucket
+      fillRoundRect(ctx, BUCKET.x, BUCKET.y, BUCKET.w, BUCKET.h, 22, "#120f1c", "#a78bfa", 2);
+      ctx.font = "700 18px system-ui, sans-serif";
+      ctx.fillStyle = "#c4b5fd";
+      ctx.fillText("Redis", BUCKET.x + 22, BUCKET.y + 36);
+      ctx.font = "500 14px system-ui, sans-serif";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("counts waiting to be saved", BUCKET.x + 22, BUCKET.y + 60);
+      const chips = ["Midnight studio +7", "Lake light +3", "Night drive +2", "City rain +1"];
+      chips.forEach((lbl, i) => {
+        const drop = easeOutBack(clamp01((bT - i * 0.22) / 0.4));
+        const fly = clamp01((flushT - i * 0.07) / 0.55);
+        let cx = BUCKET.x + 22;
+        let cy = BUCKET.y + BUCKET.h - 60 - i * 58 - (1 - drop) * 120;
+        let alpha = drop;
+        let sc = 1;
+        if (fly > 0) {
+          // the chip's centre rides a curve over the ring into the drum, shrinking as it goes
+          const e = easeInOutCubic(fly);
+          const p = cubicPoint([cx + 143, cy + 22], [RING.x - 100, RING.y - 160], [RING.x + 140, RING.y - 160], [DBX.x + DBX.w / 2, DBX.y + 60], e);
+          sc = lerp(1, 0.3, e);
+          cx = p[0] - 143 * sc;
+          cy = p[1] - 22 * sc;
+          alpha = 1 - clamp01((fly - 0.8) / 0.2);
+        }
+        if (alpha <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = enter * partB * alpha;
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+        fillRoundRect(ctx, 0, 0, 286, 44, 10, "rgba(167, 139, 250, 0.18)", "#a78bfa", 1.4);
+        ctx.font = "700 16px ui-monospace, monospace";
+        ctx.fillStyle = "#ede9fe";
+        ctx.fillText(lbl, 16, 28);
+        ctx.restore();
+      });
+
+      // the countdown ring
+      ctx.strokeStyle = "#1e2533";
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.arc(RING.x, RING.y, RING.r, 0, Math.PI * 2);
+      ctx.stroke();
+      const flushed = flushT >= 0;
+      ctx.strokeStyle = flushed ? "#3ddc97" : "#a78bfa";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(RING.x, RING.y, RING.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sync);
+      ctx.stroke();
+      ctx.lineCap = "butt";
+      if (flushed && flushT < 0.6) {
+        const f = flushT / 0.6;
+        ctx.strokeStyle = `rgba(61, 220, 151, ${0.7 * (1 - f)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(RING.x, RING.y, RING.r + f * 70, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.font = "800 44px ui-monospace, Menlo, monospace";
+      ctx.fillStyle = flushed ? "#3ddc97" : "#f5f5f5";
+      drawCenteredText(ctx, flushed ? "save" : `${((1 - sync) * 5).toFixed(1)} s`, RING.x, RING.y + 14);
+      ctx.font = "600 14px ui-monospace, monospace";
+      ctx.fillStyle = "#64748b";
+      drawCenteredText(ctx, "syncer · every 5 s", RING.x, RING.y + RING.r + 40);
+
+      // MySQL drum
+      const filled = clamp01((flushT - 0.45) / 0.3);
+      const dbCol = filled > 0 ? "#3ddc97" : "#3a4456";
+      const ex = DBX.x + DBX.w / 2;
+      const ry = 26;
+      ctx.fillStyle = filled > 0 ? "#0f1c18" : "#0d1017";
+      ctx.fillRect(DBX.x, DBX.y, DBX.w, DBX.h);
+      ctx.beginPath();
+      ctx.ellipse(ex, DBX.y + DBX.h, DBX.w / 2, ry, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = dbCol;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(DBX.x, DBX.y);
+      ctx.lineTo(DBX.x, DBX.y + DBX.h);
+      ctx.ellipse(ex, DBX.y + DBX.h, DBX.w / 2, ry, 0, Math.PI, 0, true);
+      ctx.lineTo(DBX.x + DBX.w, DBX.y);
+      ctx.stroke();
+      for (let k = 1; k < 3; k++) {
+        ctx.beginPath();
+        ctx.ellipse(ex, DBX.y + (DBX.h * k) / 3, DBX.w / 2, ry, 0, 0, Math.PI);
+        ctx.stroke();
+      }
+      ctx.fillStyle = filled > 0 ? "#163126" : "#141a24";
+      ctx.beginPath();
+      ctx.ellipse(ex, DBX.y, DBX.w / 2, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (filled > 0 && filled < 1) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const g = ctx.createRadialGradient(ex, DBX.y + 80, 10, ex, DBX.y + 80, 220);
+        g.addColorStop(0, `rgba(61, 220, 151, ${0.35 * (1 - filled)})`);
+        g.addColorStop(1, "rgba(61, 220, 151, 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(ex - 240, DBX.y - 140, 480, 480);
+        ctx.restore();
+      }
+      ctx.font = "700 20px system-ui, sans-serif";
+      ctx.fillStyle = "#f5f5f5";
+      drawCenteredText(ctx, "MySQL", ex, DBX.y + 130);
+      if (filled > 0) {
+        ctx.font = "700 15px ui-monospace, monospace";
+        ctx.fillStyle = "#3ddc97";
+        drawCenteredText(ctx, "1 query · 4 counts ✓", ex, DBX.y + DBX.h + 66);
+      }
+      ctx.restore();
     }
-
-    ctx.restore();
     return;
   }
 
-  // Beat 2B (21.6 -> 27.2s, 5.6s): Radial Broadcast Shockwave + 3 Live Follower Inbox Previews
+  // Beat 2B (21.6 -> 27.2s, 5.6s): one post lands in 1,284 followers' feeds
   const localT = t - 21.6;
   const enter = easeOutExpo(localT / 0.45);
   ctx.save();
   ctx.globalAlpha = enter;
 
-  fillRoundRect(ctx, 44, 34, LOGICAL_W - 88, 686, 22, "#0b0e14", "#242c3b", 1.5);
+  const COLS = 60;
+  const FOLLOWERS = 1284;
+  const GRID = { x: 60, y: 150, w: 1160, h: 560 };
+  const cw = GRID.w / COLS;
+  const ROWS = Math.ceil(FOLLOWERS / COLS);
+  const ch = GRID.h / ROWS;
+  const CX = GRID.x + GRID.w / 2;
+  const CY = GRID.y + GRID.h / 2;
+  const maxD = Math.hypot(GRID.w / 2, GRID.h / 2);
+  const WAVE0 = 0.7;
+  const WAVE = 1.9;
 
-  const count = Math.min(1284, Math.round(easeOutExpo(localT / 2.2) * 1284));
-  ctx.font = "700 14px ui-monospace, Menlo, monospace";
-  ctx.fillStyle = "#3dd9eb";
-  ctx.fillText("FAN-OUT ON WRITE  ·  POST /videos", 76, 80);
+  // which tiles have the new post yet: the wave runs out from the author
+  const litPath = new Path2D();
+  const darkPath = new Path2D();
+  let lit = 0;
+  for (let i = 0; i < FOLLOWERS; i++) {
+    const c = i % COLS;
+    const r = Math.floor(i / COLS);
+    const x = GRID.x + c * cw + 1.5;
+    const y = GRID.y + r * ch + 1.5;
+    const d = Math.hypot(x + cw / 2 - CX, (y + ch / 2 - CY) * 1.6) / maxD;
+    const at = WAVE0 + Math.min(1, d) * WAVE + hash01(i, 3) * 0.12;
+    if (localT >= at) {
+      litPath.rect(x, y, cw - 3, ch - 3);
+      lit++;
+    } else {
+      darkPath.rect(x, y, cw - 3, ch - 3);
+    }
+  }
+  ctx.fillStyle = "#121722";
+  ctx.fill(darkPath);
+  // lit tiles show the post itself: one video frame, seen through every follower's tile
+  ctx.save();
+  ctx.clip(litPath);
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    drawVideoCover(ctx, video, GRID.x, GRID.y, GRID.w, GRID.h);
+    ctx.fillStyle = "rgba(5, 12, 18, 0.25)";
+    ctx.fillRect(GRID.x, GRID.y, GRID.w, GRID.h);
+  } else {
+    ctx.fillStyle = "#1c5560";
+    ctx.fillRect(GRID.x, GRID.y, GRID.w, GRID.h);
+  }
+  ctx.restore();
 
-  ctx.font = "800 36px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#f5f5f5";
-  ctx.fillText(`One post reached ${count.toLocaleString("en-US")} followers' feeds`, 76, 128);
-
-  fillRoundRect(ctx, LOGICAL_W - 244, 82, 168, 46, 23, "rgba(61,217,235,0.16)", "#3dd9eb", 1.5);
-  ctx.font = "800 20px ui-monospace, Menlo, monospace";
-  ctx.fillStyle = "#3dd9eb";
-  ctx.fillText("in 41.0 ms", LOGICAL_W - 220, 112);
-
-  // Left Stage: Radial Broadcast Constellation (Center creator -> 3 rings of followers)
-  fillRoundRect(ctx, 76, 154, 684, 430, 16, "#080b10", "#1b2230", 1.2);
-  const cx = 418;
-  const cy = 368;
-  const waveNorm = easeOutExpo(localT / 2.6);
-
-  // Expanding shockwave rings
-  for (let w = 0; w < 2; w++) {
-    const rp = ((localT * 0.48 + w * 0.5) % 1);
-    ctx.strokeStyle = `rgba(61, 217, 235, ${(1 - rp) * 0.35})`;
-    ctx.lineWidth = 2;
+  // the wavefront
+  const wf = (localT - WAVE0) / WAVE;
+  if (wf > 0 && wf < 1.1) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = `rgba(61, 217, 235, ${0.6 * (1 - clamp01(wf))})`;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, 48 + rp * 255, 36 + rp * 155, 0, 0, Math.PI * 2);
+    ctx.ellipse(CX, CY, wf * maxD, (wf * maxD) / 1.6, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
   }
 
-  const rings = [
-    { r: 105, count: 14, thresh: 0.16 },
-    { r: 162, count: 22, thresh: 0.42 },
-    { r: 218, count: 28, thresh: 0.68 },
-  ];
-
-  rings.forEach((ring) => {
-    for (let i = 0; i < ring.count; i++) {
-      const ang = (i / ring.count) * Math.PI * 2 + ring.r * 0.01;
-      const fx = cx + Math.cos(ang) * ring.r * 1.32;
-      const fy = cy + Math.sin(ang) * ring.r * 0.72;
-      const lit = waveNorm >= ring.thresh + (i / ring.count) * 0.18;
-
-      if (lit) {
-        ctx.strokeStyle = "rgba(61, 217, 235, 0.18)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(fx, fy);
-        ctx.stroke();
-
-        ctx.fillStyle = "rgba(61, 217, 235, 0.25)";
-        ctx.beginPath();
-        ctx.arc(fx, fy, 11, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = lit ? "#3dd9eb" : "#1c2433";
-      ctx.beginPath();
-      ctx.arc(fx, fy, lit ? 5.5 : 4.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-
-  // Center Creator Post Badge
-  fillRoundRect(ctx, cx - 54, cy - 36, 108, 72, 12, "#131a26", "#3dd9eb", 2);
-  ctx.font = "700 13px system-ui, sans-serif";
+  // the author's new post at the centre
+  const pop = easeOutBack(clamp01(localT / 0.5));
+  const PW = 150;
+  const PHH = 250;
+  ctx.save();
+  ctx.translate(CX, CY);
+  ctx.scale(pop, pop);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const glow = ctx.createRadialGradient(0, 0, 40, 0, 0, 230);
+  glow.addColorStop(0, "rgba(61, 217, 235, 0.3)");
+  glow.addColorStop(1, "rgba(61, 217, 235, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(-240, -240, 480, 480);
+  ctx.restore();
+  fillRoundRect(ctx, -PW / 2 - 8, -PHH / 2 - 8, PW + 16, PHH + 16, 20, "#0b0e14", "#3dd9eb", 2.5);
+  drawThumb(ctx, video, -PW / 2, -PHH / 2, PW, PHH, ["#1c5560", "#0b0e14"]);
+  ctx.font = "700 15px system-ui, sans-serif";
   ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("@mika", cx - 22, cy - 8);
-  ctx.font = "700 11px ui-monospace, monospace";
+  ctx.fillText("@mika", -PW / 2 + 12, PHH / 2 - 36);
+  ctx.font = "800 12px ui-monospace, monospace";
   ctx.fillStyle = "#3dd9eb";
-  ctx.fillText("NEW POST", cx - 30, cy + 16);
+  ctx.fillText("NEW POST", -PW / 2 + 12, PHH / 2 - 16);
+  ctx.restore();
 
-  // Right Stage: 3 Live Follower Redis Inbox Previews
-  fillRoundRect(ctx, 780, 154, 424, 430, 16, "#080b10", "#1b2230", 1.2);
-  ctx.font = "700 12px ui-monospace, Menlo, monospace";
-  ctx.fillStyle = "#64748b";
-  ctx.fillText("LIVE FOLLOWER INBOXES (feed:inbox:{uid})", 804, 188);
-
-  const followers = [
-    { name: "@alex", oldTitle: "Morning coffee · @sam", delay: 0.9 },
-    { name: "@claire", oldTitle: "Night city · @kai", delay: 1.35 },
-    { name: "@sam", oldTitle: "Studio lights · @ren", delay: 1.8 },
-  ];
-
-  followers.forEach((fl, idx) => {
-    const iy = 212 + idx * 122;
-    const arrive = easeOutExpo((localT - fl.delay) / 0.55);
-
-    fillRoundRect(ctx, 804, iy, 376, 104, 12, "#121722", arrive > 0.5 ? "#3dd9eb" : "#222b3a", 1.4);
-    ctx.font = "700 13px ui-monospace, monospace";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.fillText(`${fl.name} · Following feed`, 822, iy + 24);
-
-    // Clip inner list inside mini inbox card
-    ctx.save();
-    roundRect(ctx, 818, iy + 34, 348, 60, 8);
-    ctx.clip();
-
-    // Old item slides down as new item drops in
-    const oldY = iy + 40 + arrive * 32;
-    fillRoundRect(ctx, 822, oldY, 340, 24, 6, "#181f2c");
-    ctx.font = "400 12px system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(fl.oldTitle, 834, oldY + 16);
-
-    if (arrive > 0.02) {
-      const newY = lerp(iy + 6, iy + 38, arrive);
-      fillRoundRect(ctx, 822, newY, 340, 28, 6, "rgba(61, 217, 235, 0.16)", "#3dd9eb", 1.2);
-      ctx.font = "700 12px ui-monospace, monospace";
-      ctx.fillStyle = "#3dd9eb";
-      ctx.fillText("NEW · Midnight studio · @mika", 834, newY + 18);
-    }
-
-    ctx.restore();
-  });
-
-  // Bottom Explainer Card
-  fillRoundRect(ctx, 76, 604, LOGICAL_W - 152, 92, 14, "#121722", "#222b3b", 1.5);
-  ctx.font = "700 18px system-ui, sans-serif";
+  // header over the wall
+  const head = ctx.createLinearGradient(0, 0, 0, 170);
+  head.addColorStop(0, "rgba(5, 6, 8, 1)");
+  head.addColorStop(1, "rgba(5, 6, 8, 0)");
+  ctx.fillStyle = head;
+  ctx.fillRect(0, 0, LOGICAL_W, 170);
+  ctx.font = "800 30px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("Why the Following tab opens instantly", 104, 640);
-  ctx.font = "500 15px ui-monospace, Menlo, monospace";
+  ctx.fillText("One post, every follower's feed", 60, 74);
+  ctx.font = "500 17px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText(
-    "Publishing pipelines ZADD into every follower's Redis sorted set upfront — so reading is one fast range query.",
-    104,
-    670
-  );
+  ctx.fillText("Publishing writes it into each follower's Redis feed, so Following opens instantly", 60, 104);
+  ctx.font = "800 52px ui-monospace, Menlo, monospace";
+  ctx.fillStyle = lit >= FOLLOWERS ? "#3dd9eb" : "#f5f5f5";
+  const cnt = lit.toLocaleString("en-US");
+  ctx.fillText(cnt, LOGICAL_W - 60 - ctx.measureText(cnt).width, 86);
+  ctx.font = "500 14px system-ui, sans-serif";
+  ctx.fillStyle = "#64748b";
+  const sub = lit >= FOLLOWERS ? "followers reached in 41.0 ms" : "followers reached";
+  ctx.fillText(sub, LOGICAL_W - 60 - ctx.measureText(sub).width, 110);
 
   ctx.restore();
 }
@@ -1343,8 +1396,18 @@ function renderAct2(ctx: CanvasRenderingContext2D, t: number) {
 // ===========================================================================
 // ACT 3: Guards — 300-Req Burst Shield & Star-Topology Fault Isolation (27.2 -> 37.4s)
 // ===========================================================================
-function renderAct3(ctx: CanvasRenderingContext2D, t: number, burstAge: number) {
-  // Beat 3A (27.2 -> 32.6s, 5.4s): Traffic Spike Shield
+
+
+
+function renderAct3(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  burstAge: number,
+  video: HTMLVideoElement | null
+) {
+  const PHONE = { x: 958, y: 150, w: 236, h: 420 };
+
+  // Beat 3A (27.2 -> 32.6s, 5.4s): 300 requests hit a shield. 100 get through, 200 bounce off as 429s.
   if (t < 32.6) {
     const localT = t - 27.2;
     const enter = easeOutExpo(localT / 0.4);
@@ -1352,292 +1415,353 @@ function renderAct3(ctx: CanvasRenderingContext2D, t: number, burstAge: number) 
     const activeAge = manualBurst ? burstAge : localT;
     const clickThreshold = manualBurst ? 0.12 : 0.65;
     const clicked = activeAge >= clickThreshold;
-    const postClick = Math.max(0, activeAge - clickThreshold);
+    const post = Math.max(0, activeAge - clickThreshold);
 
-    // Crisp impact recoil right on burst trigger
-    const impact =
-      clicked && postClick < 0.4
-        ? Math.sin(postClick * 42) * (1 - postClick / 0.4) * 3.5
-        : 0;
+    // the shield: an arc bulging towards the incoming traffic
+    const SH_Y0 = 170;
+    const SH_Y1 = 690;
+    const shieldX = (y: number) => 640 + ((y - 430) / 260) ** 2 * 46;
 
-    ctx.save();
-    ctx.globalAlpha = enter;
-    ctx.translate(impact, -impact * 0.6);
-
-    // Header + Crimson CTA Button
-    fillRoundRect(ctx, 44, 34, LOGICAL_W - 88, 78, 16, "#101319", "#242b38", 1.5);
-    drawBadge(ctx, 64, 53, "GW", "#ff4d4f", 40, 40);
-    ctx.font = "800 24px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("Traffic Spike Shield · 300 Requests at Once", 120, 68);
-    ctx.font = "500 15px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(
-      "Shared 100 req/s Redis limit blocks floods automatically — real users stay fast",
-      120,
-      94
-    );
-
-    const btnScale = clicked && postClick < 0.25 ? 0.96 : 1;
-    ctx.save();
-    ctx.translate(1070, 73);
-    ctx.scale(btnScale, btnScale);
-    fillRoundRect(ctx, -142, -23, 284, 46, 23, "#ff4d4f");
-    ctx.font = "700 15px system-ui, sans-serif";
-    ctx.fillStyle = "#000000";
-    const btnTxt = clicked ? "Shield deflecting spike…" : "Try it: send 300 requests at once";
-    const btnW = ctx.measureText(btnTxt).width;
-    ctx.fillText(btnTxt, -btnW / 2, 5);
-    ctx.restore();
-
-    // Left Stage: Live Rate-Limit Barrier + Ricocheting 429 Streaks
-    fillRoundRect(ctx, 44, 132, 620, 584, 18, "#0b0e14", "#1f2633", 1.5);
-    ctx.font = "700 13px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("LIVE TRAFFIC GATE  (200 OK vs 429 REJECTED)", 72, 168);
-
-    const barrierX = 435;
-    ctx.strokeStyle = clicked ? "#ff4d4f" : "#3b4454";
-    ctx.lineWidth = clicked ? 4 : 2.5;
-    ctx.beginPath();
-    ctx.moveTo(barrierX, 200);
-    ctx.lineTo(barrierX, 668);
-    ctx.stroke();
-
+    // particles: when each is launched, its lane, its speed, and whether it fits under the limit
+    const N = 300;
+    let served = 0;
+    let rejected = 0;
+    let arrivedRecently = 0;
+    let impactsRecently = 0;
+    type Spark = { x: number; y: number; a: number; c: string; w: number; dx: number; dy: number };
+    const streaks: Spark[] = [];
+    const rings: { x: number; y: number; r: number; a: number }[] = [];
     if (clicked) {
-      ctx.fillStyle = "rgba(255, 77, 79, 0.14)";
-      ctx.fillRect(barrierX - 18, 200, 36, 468);
-    }
-
-    ctx.font = "700 13px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = clicked ? "#ff4d4f" : "#94a3b8";
-    ctx.fillText("100 req/s", barrierX - 36, 192);
-    ctx.fillStyle = "#3dd9eb";
-    ctx.fillText("clean traffic →", barrierX + 34, 192);
-
-    // 32 horizontal request streaks (slightly calmer speed for visual clarity)
-    if (clicked) {
-      for (let i = 0; i < 32; i++) {
-        const laneY = 222 + ((i * 19) % 428);
-        const speed = 1.05 + (i % 5) * 0.09;
-        const phase = (postClick * speed + i / 32) % 1;
-        const rejected = i % 3 !== 0;
-
-        if (rejected) {
-          if (phase < 0.55) {
-            const x = lerp(74, barrierX - 8, phase / 0.55);
-            ctx.strokeStyle = "#ff4d4f";
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(x - 32, laneY);
-            ctx.lineTo(x, laneY);
-            ctx.stroke();
+      for (let i = 0; i < N; i++) {
+        const launch = 0.05 + hash01(i, 1) * 1.35;
+        const tp = post - launch;
+        if (tp < 0) continue;
+        const y0 = SH_Y0 + 20 + hash01(i, 2) * (SH_Y1 - SH_Y0 - 40);
+        const speed = 760 + hash01(i, 3) * 300;
+        const pass = i % 3 === 0; // exactly 100 of 300 fit under 100 req/s
+        const sx = shieldX(y0);
+        const th = (sx - 20) / speed;
+        if (tp < th) {
+          streaks.push({ x: 20 + speed * tp, y: y0, a: 0.85, c: "226, 232, 240", w: 2.4, dx: -30, dy: 0 });
+          continue;
+        }
+        const dt = tp - th;
+        if (pass) {
+          const ty = PHONE.y + 70 + hash01(i, 5) * (PHONE.h - 140);
+          const dur = ((PHONE.x - 14 - sx) / speed) * 1.15;
+          const u = dt / dur;
+          if (u < 1) {
+            const e = u * u * (3 - 2 * u);
+            const px = lerp(sx, PHONE.x - 14, u);
+            const py = lerp(y0, ty, e);
+            streaks.push({ x: px, y: py, a: 0.95, c: "61, 217, 235", w: 3, dx: -30, dy: -(ty - y0) * 0.06 });
           } else {
-            const dp = (phase - 0.55) / 0.45;
-            const bx = barrierX - dp * 150;
-            const by = laneY + (i % 2 === 0 ? -1 : 1) * dp * 75;
-            ctx.strokeStyle = `rgba(255, 77, 79, ${1 - dp})`;
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.moveTo(bx + 18, by - (i % 2 === 0 ? -1 : 1) * 9);
-            ctx.lineTo(bx, by);
-            ctx.stroke();
-            if (dp < 0.38) {
-              ctx.font = "800 11px ui-monospace, monospace";
-              ctx.fillStyle = `rgba(255, 77, 79, ${1 - dp * 2.4})`;
-              ctx.fillText("429", barrierX - 34, laneY - 6);
-            }
+            served++;
+            if (u < 1 + 0.25 / dur) arrivedRecently++;
           }
         } else {
-          const x = lerp(74, 636, phase);
-          ctx.strokeStyle = "#3dd9eb";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(x - 34, laneY);
-          ctx.lineTo(x, laneY);
-          ctx.stroke();
+          rejected++;
+          if (dt < 0.25) impactsRecently++;
+          if (dt < 0.32) rings.push({ x: sx, y: y0, r: 5 + dt * 90, a: (1 - dt / 0.32) * 0.75 });
+          if (dt < 0.7) {
+            const k = (1 - Math.exp(-4 * dt)) / 4;
+            const vx = -speed * (0.3 + hash01(i, 4) * 0.25);
+            const vy = (hash01(i, 6) - 0.5) * 620;
+            streaks.push({ x: sx + vx * k, y: y0 + vy * k, a: 1 - dt / 0.7, c: "255, 77, 79", w: 2.6, dx: 16, dy: -vy * 0.03 });
+          }
         }
       }
     }
 
-    // Right Stage: Live Guards Telemetry & 30-Bar Histogram
-    fillRoundRect(ctx, 684, 132, 552, 584, 18, "#0b0e14", "#1f2633", 1.5);
-    ctx.font = "700 13px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = "#64748b";
-    ctx.fillText("X-RAY GUARDS TELEMETRY", 712, 168);
-
-    const rejCount = clicked ? Math.min(200, Math.round(easeOutExpo(postClick / 2.2) * 200)) : 0;
-    ctx.font = "800 62px ui-monospace, Menlo, monospace";
-    ctx.fillStyle = rejCount > 0 ? "#ff4d4f" : "#f5f5f5";
-    ctx.fillText(String(rejCount), 712, 246);
-    ctx.font = "500 17px system-ui, sans-serif";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.fillText("excess requests turned away in 5 seconds", 712, 278);
-
-    // 30-bar vertical histogram
-    const barAreaY = 472;
-    const spikeProgress = clicked ? easeOutExpo(postClick / 1.5) : 0;
-    for (let i = 0; i < 30; i++) {
-      const bx = 712 + i * 16.5;
-      const inBurstWindow = i >= 12;
-      const greenH = inBurstWindow ? 54 : 26 + (i % 4) * 6;
-      const redH = inBurstWindow ? Math.round((86 + ((i * 11) % 34)) * spikeProgress) : 0;
-
-      fillRoundRect(ctx, bx, barAreaY - greenH, 11, greenH, 2, "#3dd9eb");
-      if (redH > 0) {
-        fillRoundRect(ctx, bx, barAreaY - greenH - redH - 2, 11, redH, 2, "#ff4d4f");
+    // everyday traffic, well under the limit: it always passes, before and after the spike
+    const calm = clicked ? clamp01((post - 2.0) / 0.6) : 1;
+    if (calm > 0) {
+      for (let k = 0; k < 9; k++) {
+        const period = 1.3 + hash01(k, 7) * 0.6;
+        const tp = (localT + hash01(k, 8) * period) % period;
+        const y0 = SH_Y0 + 40 + hash01(k, 11) * (SH_Y1 - SH_Y0 - 80);
+        const speed = 620;
+        const sx = shieldX(y0);
+        const th = (sx - 20) / speed;
+        if (tp < th) {
+          streaks.push({ x: 20 + speed * tp, y: y0, a: 0.6 * calm, c: "226, 232, 240", w: 2.2, dx: -26, dy: 0 });
+        } else {
+          const ty = PHONE.y + 90 + hash01(k, 12) * (PHONE.h - 180);
+          const dur = (PHONE.x - 14 - sx) / speed;
+          const u = (tp - th) / dur;
+          if (u < 1) {
+            const e = u * u * (3 - 2 * u);
+            streaks.push({ x: lerp(sx, PHONE.x - 14, u), y: lerp(y0, ty, e), a: 0.8 * calm, c: "61, 217, 235", w: 2.6, dx: -26, dy: -(ty - y0) * 0.05 });
+          }
+        }
       }
     }
 
-    fillRoundRect(ctx, 712, 512, 496, 168, 14, "#131823", "#232b3b", 1.5);
-    ctx.font = "700 15px system-ui, sans-serif";
+    const shake = clicked && post < 0.4 ? Math.sin(post * 42) * (1 - post / 0.4) * 3.5 : 0;
+    ctx.save();
+    ctx.globalAlpha = enter;
+    ctx.translate(shake, -shake * 0.6);
+
+    // title
+    ctx.font = "800 30px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#f5f5f5";
-    ctx.fillText("Why 429 protection matters", 734, 548);
-    ctx.font = "400 15px system-ui, sans-serif";
+    ctx.fillText("300 requests hit at once", 60, 74);
+    ctx.font = "500 17px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText("• Shared Redis token bucket guards every gateway replica", 734, 582);
-    ctx.fillText("• Normal users (≤100 req/s) keep watching at full speed", 734, 612);
-    ctx.fillText("• Falls back to local memory automatically if Redis drops", 734, 642);
+    ctx.fillText("A shared Redis limit lets 100 per second through and turns the rest away", 60, 104);
 
-    if (!clicked) {
-      drawCursor(ctx, 1070, 73, -1);
-    } else if (postClick < 0.45) {
-      drawCursor(ctx, 1070, 73, postClick / 0.45);
+    const btnScale = clicked && post < 0.25 ? 0.96 : 1;
+    ctx.save();
+    ctx.translate(1076, 76);
+    ctx.scale(btnScale, btnScale);
+    const done = clicked && post > 2.4;
+    fillRoundRect(ctx, -142, -23, 284, 46, 23, done ? "#132018" : "#ff4d4f", done ? "#3ddc97" : undefined, 1.5);
+    ctx.font = "700 15px system-ui, sans-serif";
+    ctx.fillStyle = done ? "#3ddc97" : "#000000";
+    drawCenteredText(ctx, !clicked ? "Try it: send 300 requests at once" : done ? "Spike absorbed ✓" : "Sending 300 requests…", 0, 5);
+    ctx.restore();
+
+    // shield glow, brighter while it is being hit
+    const hit = Math.min(1, impactsRecently / 14);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const drawArc = (width: number, style: string) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let y = SH_Y0; y <= SH_Y1; y += 8) {
+        if (y === SH_Y0) ctx.moveTo(shieldX(y), y);
+        else ctx.lineTo(shieldX(y), y);
+      }
+      ctx.stroke();
+    };
+    drawArc(46, `rgba(61, 217, 235, ${0.05 + 0.1 * hit})`);
+    drawArc(18, `rgba(61, 217, 235, ${0.12 + 0.25 * hit})`);
+    drawArc(4, `rgba(190, 245, 252, ${0.75 + 0.25 * hit})`);
+    ctx.restore();
+    ctx.font = "700 15px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#3dd9eb";
+    drawCenteredText(ctx, "100 req/s", shieldX(SH_Y0), SH_Y0 - 16);
+
+    // impact rings and request streaks
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const r of rings) {
+      ctx.strokeStyle = `rgba(255, 120, 110, ${r.a})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
     }
+    ctx.lineCap = "round";
+    for (const s of streaks) {
+      ctx.strokeStyle = `rgba(${s.c}, ${s.a})`;
+      ctx.lineWidth = s.w;
+      ctx.beginPath();
+      ctx.moveTo(s.x + s.dx, s.y + s.dy);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+    }
+    ctx.restore();
 
+    // the phone keeps playing: the requests that fit still reach real users
+    drawGuardPhone(ctx, video, PHONE.x, PHONE.y, PHONE.w, PHONE.h, {
+      glow: Math.min(1, arrivedRecently / 6),
+      liked: false,
+      likePop: 0,
+    });
+    ctx.font = "600 16px system-ui, sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    drawCenteredText(ctx, "A real user keeps watching", PHONE.x + PHONE.w / 2, PHONE.y + PHONE.h + 44);
+
+    // counters, counted from the particles themselves
+    ctx.font = "800 64px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#ff4d4f";
+    ctx.fillText(String(rejected), 60, 680);
+    ctx.fillStyle = "#3dd9eb";
+    ctx.fillText(String(served), 330, 680);
+    ctx.font = "600 16px system-ui, sans-serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillText("turned away (429)", 62, 710);
+    ctx.fillText("let through", 332, 710);
+
+    if (!clicked) drawCursor(ctx, 1076, 76, -1);
+    else if (post < 0.45) drawCursor(ctx, 1076, 76, post / 0.45);
     ctx.restore();
     return;
   }
 
-  // Beat 3B (32.6 -> 37.4s, 4.8s): Star-Topology Fault Isolation
+  // Beat 3B (32.6 -> 37.4s, 4.8s): one service fails, its circuit breaker trips, the app keeps working
   const localT = t - 32.6;
   const enter = easeOutExpo(localT / 0.45);
-  const tripped = localT >= 0.9;
+  const FAIL_AT = 0.7;
+  const TRIP_AT = 1.45;
+  const failing = localT >= FAIL_AT;
+  const tripped = localT >= TRIP_AT;
+  const trip = clamp01((localT - TRIP_AT) / 0.22);
+
   ctx.save();
   ctx.globalAlpha = enter;
-
-  fillRoundRect(ctx, 44, 34, LOGICAL_W - 88, 78, 16, "#101319", "#242b38", 1.5);
-  drawBadge(ctx, 64, 53, "CB", tripped ? "#ff4d4f" : "#3ddc97", 40, 40);
-  ctx.font = "800 24px system-ui, -apple-system, sans-serif";
+  ctx.font = "800 30px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("One Service Fails. The App Stays Up.", 120, 68);
-  ctx.font = "500 15px system-ui, -apple-system, sans-serif";
+  ctx.fillText("One service fails. The app stays up.", 60, 74);
+  ctx.font = "500 17px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText(
-    "Star-topology gRPC: services never call each other, so faults never cascade",
-    120,
-    94
-  );
+  ctx.fillText("Every call has its own circuit breaker, so a fault can't spread", 60, 104);
 
-  // Left: Star Topology Diagram (Gateway -> 4 independent RPCs)
-  fillRoundRect(ctx, 44, 132, 620, 584, 18, "#0b0e14", "#1f2633", 1.5);
-  const gwCenter: [number, number] = [354, 244];
-  const rpcs = [
-    { x: 132, code: "US", name: "user.rpc", ok: true },
-    { x: 280, code: "VI", name: "video.rpc", ok: true },
-    { x: 428, code: "IN", name: "interaction", ok: true },
-    { x: 576, code: "CO", name: "comm.rpc", ok: !tripped },
+  const GW = { x: 60, y: 300, w: 170, h: 220 };
+  const BRK_X = 470;
+  const SVC_X = 640;
+  const rows = [
+    { y: 205, code: "US", name: "user.rpc", job: "Profiles" },
+    { y: 345, code: "VI", name: "video.rpc", job: "Feeds" },
+    { y: 485, code: "IN", name: "interaction.rpc", job: "Likes" },
+    { y: 625, code: "CO", name: "communication.rpc", job: "Notifications" },
   ];
 
-  rpcs.forEach((r) => {
-    ctx.strokeStyle = r.ok ? "rgba(61, 220, 151, 0.55)" : "rgba(255, 77, 79, 0.7)";
-    ctx.lineWidth = r.ok ? 2.5 : 3;
-    ctx.setLineDash(r.ok ? [] : [8, 6]);
-    ctx.beginPath();
-    ctx.moveTo(gwCenter[0], gwCenter[1] + 38);
-    ctx.lineTo(r.x, 456);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const col = r.ok ? "#3ddc97" : "#ff4d4f";
-    fillRoundRect(ctx, r.x - 62, 456, 124, 128, 14, r.ok ? "#131922" : "#1c1215", col, 2);
-    drawBadge(ctx, r.x - 20, 474, r.code, col, 40, 32);
-    ctx.font = "700 14px ui-monospace, monospace";
-    ctx.fillStyle = "#f5f5f5";
-    const nw = ctx.measureText(r.name).width;
-    ctx.fillText(r.name, r.x - nw / 2, 532);
-    ctx.font = "800 12px ui-monospace, monospace";
-    ctx.fillStyle = col;
-    const st = r.ok ? "HEALTHY" : "PAUSED";
-    const sw = ctx.measureText(st).width;
-    ctx.fillText(st, r.x - sw / 2, 562);
-  });
-
-  fillRoundRect(ctx, gwCenter[0] - 132, gwCenter[1] - 38, 264, 76, 16, "#141a24", "#3dd9eb", 2);
-  drawBadge(ctx, gwCenter[0] - 114, gwCenter[1] - 18, "GW", "#3dd9eb", 40, 36);
+  // gateway
+  fillRoundRect(ctx, GW.x, GW.y, GW.w, GW.h, 18, "#141a24", "#3dd9eb", 2);
+  drawBadge(ctx, GW.x + 65, GW.y + 52, "GW", "#3dd9eb", 40, 36);
   ctx.font = "700 18px ui-monospace, monospace";
   ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("gateway :8888", gwCenter[0] - 60, gwCenter[1] + 6);
-
-  ctx.font = "500 14px ui-monospace, monospace";
+  drawCenteredText(ctx, "gateway", GW.x + GW.w / 2, GW.y + 130);
+  ctx.font = "500 13px ui-monospace, monospace";
   ctx.fillStyle = "#64748b";
-  ctx.fillText("ZERO INTER-RPC CALLS  ·  FAILURES STAY ISOLATED", 142, 650);
+  drawCenteredText(ctx, ":8888", GW.x + GW.w / 2, GW.y + 154);
 
-  // Right: Safety Switches Panel
-  fillRoundRect(ctx, 684, 132, 552, 584, 18, "#0b0e14", "#1f2633", 1.5);
-  ctx.font = "700 15px system-ui, sans-serif";
-  ctx.fillStyle = "#f5f5f5";
-  ctx.fillText("Safety switches (circuit breakers)", 712, 174);
+  rows.forEach((r, ri) => {
+    const bad = ri === 3;
+    const gx = GW.x + GW.w;
+    const gy = GW.y + GW.h / 2;
+    const wireTo = (x0: number, y0: number, x1: number, y1: number, col: string) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.bezierCurveTo(x0 + 90, y0, x1 - 90, y1, x1, y1);
+      ctx.stroke();
+    };
+    const okCol = "rgba(61, 220, 151, 0.45)";
+    const cutCol = "rgba(255, 77, 79, 0.5)";
+    wireTo(gx, gy, BRK_X - 36, r.y, okCol);
+    ctx.save();
+    if (bad && tripped) ctx.setLineDash([6, 8]);
+    wireTo(BRK_X + 36, r.y, SVC_X, r.y, bad && tripped ? cutCol : okCol);
+    ctx.restore();
 
-  const cards = [
-    {
-      code: "IN",
-      title: "Liking videos",
-      sub: "interaction.rpc · 4.8 ms",
-      state: "Healthy",
-      tone: "#3ddc97",
-    },
-    {
-      code: "VI",
-      title: "Loading feeds",
-      sub: "video.rpc · 14.2 ms",
-      state: "Healthy",
-      tone: "#3ddc97",
-    },
-    {
-      code: "CO",
-      title: "Notifications",
-      sub: tripped ? "failed fast in <1 ms to protect gateway" : "communication.rpc · ok",
-      state: tripped ? "Paused" : "Healthy",
-      tone: tripped ? "#ff4d4f" : "#3ddc97",
-    },
-  ];
-  cards.forEach((c, i) => {
-    const cy = 204 + i * 114;
-    fillRoundRect(
-      ctx,
-      712,
-      cy,
-      496,
-      92,
-      14,
-      "#141923",
-      c.state === "Paused" ? "#ff4d4f" : "#242c3b",
-      1.5
-    );
-    drawBadge(ctx, 732, cy + 25, c.code, c.tone, 42, 42);
+    // calls flowing along the wire; on the failing row they error out, then stop dead at the open breaker
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let k = 0; k < 5; k++) {
+      const u = (localT * 0.9 + k / 5 + ri * 0.13) % 1;
+      const seg1 = u < 0.55;
+      let px: number;
+      let py: number;
+      let col = "61, 220, 151";
+      let alpha = 1;
+      if (seg1) {
+        const v = u / 0.55;
+        const p = cubicPoint([gx, gy], [gx + 90, gy], [BRK_X - 126, r.y], [BRK_X - 36, r.y], v);
+        px = p[0];
+        py = p[1];
+      } else {
+        const v = (u - 0.55) / 0.45;
+        if (bad && tripped) {
+          // fail fast: the call is refused at the breaker in under a millisecond
+          px = BRK_X - 36;
+          py = r.y;
+          col = "255, 77, 79";
+          alpha = Math.max(0, 1 - v * 4);
+        } else {
+          px = lerp(BRK_X + 36, SVC_X, v);
+          py = r.y;
+          if (bad && failing) col = "255, 77, 79";
+        }
+      }
+      ctx.fillStyle = `rgba(${col}, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // the breaker: a physical switch with a lever and a status light
+    const bx = BRK_X - 36;
+    const by = r.y - 46;
+    fillRoundRect(ctx, bx, by, 72, 92, 12, "#1a1f29", bad && tripped ? "#ff4d4f" : "#2e3747", 2);
+    fillRoundRect(ctx, bx + 22, by + 14, 28, 64, 8, "#0b0e14", "#2e3747", 1);
+    const leverUp = !(bad && tripped);
+    const leverPos = bad ? lerp(0, 1, easeOutBack(trip)) : 0;
+    const ly = by + 18 + leverPos * 30;
+    fillRoundRect(ctx, bx + 24, ly, 24, 26, 6, leverUp ? "#d7dde6" : "#ff8a8c");
+    ctx.fillStyle = bad && tripped ? "#ff4d4f" : "#3ddc97";
+    ctx.beginPath();
+    ctx.arc(bx + 60, by + 12, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    if (bad && tripped && localT - TRIP_AT < 0.5) {
+      const f = (localT - TRIP_AT) / 0.5;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(BRK_X, r.y, 0, BRK_X, r.y, 40 + f * 110);
+      g.addColorStop(0, `rgba(255, 140, 120, ${0.7 * (1 - f)})`);
+      g.addColorStop(1, "rgba(255, 77, 79, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(BRK_X - 160, r.y - 160, 320, 320);
+      for (let s = 0; s < 10; s++) {
+        const ang = hash01(s, 9) * Math.PI * 2;
+        const d = 20 + f * (60 + hash01(s, 10) * 60);
+        ctx.strokeStyle = `rgba(255, 200, 150, ${1 - f})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(BRK_X + Math.cos(ang) * (d - 12), r.y + Math.sin(ang) * (d - 12));
+        ctx.lineTo(BRK_X + Math.cos(ang) * d, r.y + Math.sin(ang) * d);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.font = "800 12px ui-monospace, monospace";
+    ctx.fillStyle = bad && tripped ? "#ff4d4f" : "#64748b";
+    drawCenteredText(ctx, bad && tripped ? "OPEN · <1 ms" : "closed", BRK_X, r.y + 64);
+
+    // the service
+    const flicker = bad && failing && !tripped ? (Math.sin(localT * 60) > 0 ? 1 : 0.35) : 1;
+    const sCol = bad && failing ? "#ff4d4f" : "#3ddc97";
+    ctx.save();
+    ctx.globalAlpha = enter * flicker;
+    fillRoundRect(ctx, SVC_X, r.y - 40, 220, 80, 14, bad && failing ? "#1c1215" : "#131922", sCol, 2);
+    drawBadge(ctx, SVC_X + 16, r.y - 17, r.code, sCol, 40, 34);
     ctx.font = "700 17px system-ui, sans-serif";
     ctx.fillStyle = "#f5f5f5";
-    ctx.fillText(c.title, 790, cy + 40);
-    ctx.font = "400 14px system-ui, sans-serif";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(c.sub, 790, cy + 66);
-
-    fillRoundRect(ctx, 1094, cy + 30, 94, 32, 16, c.tone);
-    ctx.font = "800 13px system-ui, sans-serif";
-    ctx.fillStyle = "#000000";
-    const stw = ctx.measureText(c.state).width;
-    ctx.fillText(c.state, 1094 + (94 - stw) / 2, cy + 51);
+    ctx.fillText(r.job, SVC_X + 70, r.y - 3);
+    ctx.font = "500 12px ui-monospace, monospace";
+    ctx.fillStyle = bad && failing ? "#ff8a8c" : "#94a3b8";
+    ctx.fillText(bad && failing ? (tripped ? "paused, retried later" : "errors…") : r.name, SVC_X + 70, r.y + 19);
+    ctx.restore();
   });
 
-  fillRoundRect(ctx, 712, 574, 496, 106, 14, "rgba(61, 220, 151, 0.08)", "#3ddc97", 1.5);
-  ctx.font = "700 17px system-ui, sans-serif";
+  // the phone: the user taps like while notifications are down, and it still works
+  const TAP_AT = 2.5;
+  const liked = localT >= TAP_AT;
+  const [hx, hy] = drawGuardPhone(ctx, video, PHONE.x, PHONE.y, PHONE.w, PHONE.h, {
+    glow: 0.5,
+    liked,
+    likePop: clamp01((localT - TAP_AT) / 0.6),
+  });
+  if (localT > 1.9 && localT < TAP_AT + 0.7) {
+    const a = clamp01((localT - 1.9) / 0.4);
+    const cx = lerp(PHONE.x + PHONE.w * 0.45, hx + 4, easeInOutCubic(clamp01((localT - 1.9) / 0.55)));
+    const cy = lerp(PHONE.y + PHONE.h * 0.8, hy + 4, easeInOutCubic(clamp01((localT - 1.9) / 0.55)));
+    ctx.save();
+    ctx.globalAlpha = enter * a * (1 - clamp01((localT - TAP_AT - 0.4) / 0.3));
+    drawCursor(ctx, cx, cy, liked ? (localT - TAP_AT) / 0.45 : -1);
+    ctx.restore();
+  }
+  const pillY = PHONE.y + PHONE.h + 28;
+  fillRoundRect(ctx, PHONE.x - 20, pillY, PHONE.w + 40, 34, 17, "rgba(61, 220, 151, 0.1)", "#3ddc97", 1.5);
+  ctx.font = "700 14px system-ui, sans-serif";
   ctx.fillStyle = "#3ddc97";
-  ctx.fillText("Likes & video feeds stay 100% online", 736, 616);
-  ctx.font = "400 14px system-ui, sans-serif";
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillText("go-zero circuit breakers cut off broken notification calls in", 736, 646);
-  ctx.fillText("<1 ms instead of freezing the app.", 736, 666);
+  drawCenteredText(ctx, liked ? "Like saved ✓  feeds still loading ✓" : "Likes and feeds: online", PHONE.x + PHONE.w / 2, pillY + 22);
 
   ctx.restore();
 }
@@ -1990,6 +2114,88 @@ function renderAct4(
 // ===========================================================================
 // CONTROLLER FACTORY (Retina 2D Canvas + Real HTML5 Video, zero WebGL overhead)
 // ===========================================================================
+/** Shot changes inside acts (film seconds); paintFrame pans between the two shots. */
+const SHOT_CUTS = [8.45, 18.6, 21.6, 32.6, 43.2];
+
+/** Pure frame painter: no DOM, so `v4r frames` / `v4r check` can render it headless. */
+function paintFrame(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  cssW: number,
+  cssH: number,
+  burstAge: number, video: HTMLVideoElement | null = null
+) {
+  const act = actFromTime(t);
+
+  ctx.fillStyle = "#050608";
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  // Subtle ambient mood glow
+  const glowColor =
+    act === 2
+      ? "rgba(255, 176, 32, 0.08)"
+      : act === 3
+        ? "rgba(255, 77, 79, 0.09)"
+        : act === 4
+          ? "rgba(61, 220, 151, 0.08)"
+          : "rgba(61, 217, 235, 0.08)";
+  const radGrad = ctx.createRadialGradient(
+    cssW * 0.5,
+    cssH * 0.45,
+    0,
+    cssW * 0.5,
+    cssH * 0.45,
+    Math.max(cssW, cssH) * 0.65
+  );
+  radGrad.addColorStop(0, glowColor);
+  radGrad.addColorStop(1, "rgba(5, 6, 8, 0)");
+  ctx.fillStyle = radGrad;
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  const scale = Math.min(cssW / LOGICAL_W, cssH / LOGICAL_H);
+  const ox = (cssW - LOGICAL_W * scale) / 2;
+  const oy = (cssH - LOGICAL_H * scale) / 2;
+
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
+
+  const drawAt = (tt: number) => {
+    const a = actFromTime(tt);
+    if (a === 0) renderAct0(ctx, tt, video);
+    else if (a === 1) renderAct1(ctx, tt, video);
+    else if (a === 2) renderAct2(ctx, tt, video);
+    else if (a === 3) renderAct3(ctx, tt, burstAge, video);
+    else renderAct4(ctx, tt, video);
+  };
+  // slow camera drift: the frame is never a still slide, even while the viewer reads
+  const a0 = ACT_START_TIMES[act];
+  const a1 = act < 4 ? ACT_START_TIMES[act + 1] : TOTAL_DURATION;
+  const drift = 1 + 0.02 * clamp01((t - a0) / (a1 - a0));
+  ctx.translate(LOGICAL_W / 2, LOGICAL_H / 2);
+  ctx.scale(drift, drift);
+  ctx.translate(-LOGICAL_W / 2, -LOGICAL_H / 2);
+  // shot changes inside an act pan sideways: the old shot slides out as the new one slides in
+  const cut = SHOT_CUTS.find((b) => t >= b - 0.25 && t < b + 0.55);
+  (globalThis as { __v4rCameraMove?: boolean }).__v4rCameraMove = cut !== undefined;
+  if (cut !== undefined) {
+    const p = easeInOutCubic((t - (cut - 0.25)) / 0.8);
+    ctx.beginPath();
+    ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.clip();
+    ctx.save();
+    ctx.translate(-p * LOGICAL_W, 0);
+    drawAt(cut - 0.45);
+    ctx.restore();
+    ctx.save();
+    ctx.translate((1 - p) * LOGICAL_W, 0);
+    drawAt(Math.max(t, cut + 0.55));
+    ctx.restore();
+  } else drawAt(t);
+
+  ctx.restore();
+}
+
 export function createReelzeroScene(
   canvas: HTMLCanvasElement,
   callbacks: ReelzeroSceneCallbacks
@@ -2047,7 +2253,7 @@ export function createReelzeroScene(
 
   const syncVideoPlayback = (act: number, t: number) => {
     if (!video || !videoReady || videoFailed) return;
-    const showVideo = isPlaying && (act === 0 || (act === 1 && t < 8.45) || (act === 4 && t < 43.2));
+    const showVideo = isPlaying && (act <= 3 || (act === 4 && t < 43.2));
     if (showVideo) {
       if (video.paused) {
         void video.play().catch(() => {
@@ -2071,51 +2277,11 @@ export function createReelzeroScene(
     }
   };
 
-  const drawFrame = (t: number, act: number) => {
+  const drawFrame = (t: number, _act: number) => {
     const burstAge = burstTriggeredAt >= 0 ? Math.max(0, t - burstTriggeredAt) : -1;
-
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#050608";
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    // Subtle ambient mood glow
-    const glowColor =
-      act === 2
-        ? "rgba(255, 176, 32, 0.08)"
-        : act === 3
-          ? "rgba(255, 77, 79, 0.09)"
-          : act === 4
-            ? "rgba(61, 220, 151, 0.08)"
-            : "rgba(61, 217, 235, 0.08)";
-    const radGrad = ctx.createRadialGradient(
-      cssW * 0.5,
-      cssH * 0.45,
-      0,
-      cssW * 0.5,
-      cssH * 0.45,
-      Math.max(cssW, cssH) * 0.65
-    );
-    radGrad.addColorStop(0, glowColor);
-    radGrad.addColorStop(1, "rgba(5, 6, 8, 0)");
-    ctx.fillStyle = radGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    const scale = Math.min(cssW / LOGICAL_W, cssH / LOGICAL_H);
-    const ox = (cssW - LOGICAL_W * scale) / 2;
-    const oy = (cssH - LOGICAL_H * scale) / 2;
-
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.scale(scale, scale);
-
     const activeVideo = video && videoReady && !videoFailed ? video : null;
-    if (act === 0) renderAct0(ctx, t, activeVideo);
-    else if (act === 1) renderAct1(ctx, t, activeVideo);
-    else if (act === 2) renderAct2(ctx, t);
-    else if (act === 3) renderAct3(ctx, t, burstAge);
-    else renderAct4(ctx, t, activeVideo);
-
-    ctx.restore();
+    paintFrame(ctx, t, cssW, cssH, burstAge, activeVideo);
   };
 
   const animate = (now: number) => {
@@ -2207,3 +2373,22 @@ export function createReelzeroScene(
     },
   };
 }
+
+/**
+ * The video4repo film contract, so the CLI can render this reference film headless:
+ * `v4r frames <this file>`, `v4r check <this file>`, `v4r bundle <this file>`.
+ */
+export const film = {
+  STAGE: { w: LOGICAL_W, h: LOGICAL_H },
+  SCRIPT: ACT_START_TIMES.map((start, i) => ({ label: String(i + 1).padStart(2, "0"), start })),
+  TOTAL_DURATION,
+  TRIGGER_AT: ACT_START_TIMES[3] + 0.05,
+  captionAt: captionForTime,
+  renderFrame: (ctx: CanvasRenderingContext2D, t: number, w: number, h: number, triggerAge = -1) =>
+    paintFrame(ctx, t, w, h, triggerAge),
+  createScene: (canvas: HTMLCanvasElement, cb: ReelzeroSceneCallbacks) => {
+    const c = createReelzeroScene(canvas, cb);
+    return c && { ...c, trigger: () => c.triggerBurst() };
+  },
+};
+export const { STAGE, SCRIPT, TRIGGER_AT, captionAt, renderFrame, createScene } = film;
