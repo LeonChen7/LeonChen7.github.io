@@ -12,6 +12,32 @@
   --label-width: 132px;
 }
 
+/* Night mode, blog pages only (see app/lib/blogTheme.ts). */
+[data-theme="dark"] {
+  --bg: #121315;
+  --ink: #e4e4e4;
+  --muted: #999999;
+  --faint: #4d4d4d;
+  --line: #2a2b2e;
+  --panel: #1d1e21;
+  color-scheme: dark;
+  background: var(--bg);
+}
+
+/* The figures draw with fixed light colours, so at night each drawing area
+   keeps its light palette and is inverted as a whole; hue-rotate brings the
+   teal and red back to roughly their own hues. */
+[data-theme="dark"] .ttt-fig__stage {
+  --bg: #ffffff;
+  --ink: #111111;
+  --muted: #737373;
+  --faint: #cfcfcf;
+  --line: #ececec;
+  --panel: #f4f4f4;
+  color: var(--ink);
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
 *,
 *::before,
 *::after {
@@ -115,6 +141,19 @@ strong {
 
 .header__nav a:hover,
 .header__nav a.active {
+  color: var(--ink);
+}
+
+.header__theme {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.header__theme:hover {
   color: var(--ink);
 }
 
@@ -484,28 +523,11 @@ strong {
 
 /* A one-line sign-off under every post. */
 .post__sign {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 16px;
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 14px;
-}
-
-.post__disclaimer {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1;
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  white-space: nowrap;
 }
 
 /* ---------- table of contents ---------- */
