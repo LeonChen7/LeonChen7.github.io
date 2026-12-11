@@ -521,8 +521,18 @@ strong {
   scroll-margin-top: 24px;
 }
 
-/* A one-line sign-off under every post. */
+/* A one-line sign-off under every post; the read count sits on the right. */
+.post__sign-aside {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
 .post__sign {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--line);

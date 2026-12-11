@@ -7,6 +7,7 @@ import { Section } from "../components/Section";
 import profile from "../content/profile.json";
 import projects from "../content/projects.json";
 import tools from "../content/tools.json";
+import { countEvent } from "../lib/goatcounter";
 
 export const meta = () => [{ title: `projects · ${profile.name}` }];
 
@@ -33,7 +34,9 @@ export default function Projects() {
                 key={p.name}
                 title={
                   <span className="project__title">
-                    <a href={p.href}>{p.name}</a>
+                    <a href={p.href} onClick={() => countEvent(`project-${p.name}`)}>
+                      {p.name}
+                    </a>
                     {status && <span className="project__status">{status}</span>}
                   </span>
                 }
@@ -47,7 +50,10 @@ export default function Projects() {
                       className="fold__toggle"
                       aria-expanded={isOpen}
                       aria-controls={`preview-${p.name}`}
-                      onClick={() => setOpenName(isOpen ? null : p.name)}
+                      onClick={() => {
+                        if (!isOpen) countEvent(`preview-${p.name}`);
+                        setOpenName(isOpen ? null : p.name);
+                      }}
                     >
                       <span aria-hidden="true">{isOpen ? "[−]" : "[+]"}</span>
                       {isOpen ? "hide preview" : "preview"}
@@ -82,9 +88,21 @@ export default function Projects() {
         <Section id="tools" title="Tools" motion="fadeUp">
           <div className="stack-y">
             {tools.map((t) => (
-              <Entry key={t.name} title={<a href={t.href}>{t.name}</a>} meta={t.meta}>
+              <Entry
+                key={t.name}
+                title={
+                  <a href={t.href} onClick={() => countEvent(`tool-${t.name}`)}>
+                    {t.name}
+                  </a>
+                }
+                meta={t.meta}
+              >
                 <p>{t.description}</p>
-                {t.install && <code className="tool__install">$ {t.install}</code>}
+                {t.install && (
+                  <code className="tool__install" onCopy={() => countEvent(`copy-install-${t.name}`)}>
+                    $ {t.install}
+                  </code>
+                )}
               </Entry>
             ))}
           </div>

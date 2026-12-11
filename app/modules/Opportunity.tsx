@@ -1,3 +1,4 @@
+import { countEvent } from "../lib/goatcounter";
 import profile from "../content/profile.json";
 import { withLinks } from "../lib/format";
 import { Item } from "../motion/Reveal";
@@ -17,7 +18,7 @@ export function Opportunity() {
         </div>
         <p className="callout__text">{withLinks(profile.opportunity.text)}</p>
         {profile.email && (
-          <a className="callout__cta" href={`mailto:${profile.email}`}>
+          <a className="callout__cta" href={`mailto:${profile.email}`} onClick={() => countEvent("cta-get-in-touch")}>
             {profile.opportunity.cta} →
           </a>
         )}

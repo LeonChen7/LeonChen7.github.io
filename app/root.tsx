@@ -1,9 +1,10 @@
 import { MotionConfig } from "motion/react";
-import type { ReactNode } from "react";
-import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import { useEffect, type ReactNode } from "react";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation } from "react-router";
 import katexStylesheet from "katex/dist/katex.min.css?url";
 import stylesheet from "./styles/global.css?url";
 import { THEME_SCRIPT } from "./lib/blogTheme";
+import { countPageview, goatcounterEndpoint } from "./lib/goatcounter";
 
 const FONTS =
   "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400&display=swap";
@@ -39,12 +40,27 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
         <ScrollRestoration />
         <Scripts />
+        {goatcounterEndpoint && (
+          <script
+            async
+            src="https://gc.zgo.at/count.js"
+            data-goatcounter={goatcounterEndpoint}
+            data-goatcounter-settings='{"no_onload": true}'
+          />
+        )}
       </body>
     </html>
   );
 }
 
 export default function App() {
+  // Page views: counted on every route change (including the first load),
+  // since client-side navigation never reloads the page.
+  const { pathname } = useLocation();
+  useEffect(() => {
+    countPageview(pathname);
+  }, [pathname]);
+
   // reducedMotion="user": people who ask their system for less motion get
   // fades only, no movement.
   return (

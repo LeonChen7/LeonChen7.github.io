@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router";
 import { LangToggle } from "../components/LangToggle";
+import { ReadCount } from "../components/ReadCount";
 import { Page } from "../components/Page";
 import { SignOff } from "../components/SignOff";
 import { Toc } from "../components/Toc";
@@ -44,7 +45,7 @@ function BlogPostContent({ note }: { note: Note }) {
       <div className="prose">
         <Body />
       </div>
-      <SignOff lang={activeLang} />
+      <SignOff lang={activeLang} aside={<ReadCount lang={activeLang} />} />
     </article>
   );
 }
