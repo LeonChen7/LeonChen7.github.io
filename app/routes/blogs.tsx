@@ -2,8 +2,10 @@ import { Link } from "react-router";
 import { Entry } from "../components/Entry";
 import { Page } from "../components/Page";
 import { Section } from "../components/Section";
+import { SignOff } from "../components/SignOff";
 import settings from "../content/notes.json";
 import profile from "../content/profile.json";
+import { BlogLangProvider, useBlogLang } from "../lib/blogLang";
 import { formatDate } from "../lib/format";
 import { notes } from "../lib/notes";
 
@@ -50,6 +52,14 @@ export default function Blogs() {
           </div>
         )}
       </Section>
+      <BlogLangProvider>
+        <BlogsSignOff />
+      </BlogLangProvider>
     </Page>
   );
+}
+
+/** Follows the language the reader last picked on a post. */
+function BlogsSignOff() {
+  return <SignOff lang={useBlogLang().lang} />;
 }

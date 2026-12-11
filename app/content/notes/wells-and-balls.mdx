@@ -1,0 +1,322 @@
+---
+title: "Wells and Balls: How Agent Memory Reshapes the Next Action"
+date: 2026-12-10
+status: draft
+summary: "TL;DR: the next token is a ball rolling into the deepest well, and memory is anything that moves the floor. Six papers and one try of my own, seen that way: nobody moves only the right wells yet."
+---
+
+import { DivergenceChart } from "../../components/memory/DivergenceChart";
+import { DigWidget } from "../../components/memory/DigWidget";
+import { GrainWidget } from "../../components/memory/GrainWidget";
+import { SlateWidget } from "../../components/memory/SlateWidget";
+import { ForkingTrackWidget } from "../../components/memory/ForkingTrackWidget";
+import { MemoryMapWidget } from "../../components/memory/MemoryMapWidget";
+import { ReachWidget } from "../../components/memory/ReachWidget";
+import { SieveWidget } from "../../components/memory/SieveWidget";
+import { ThreeHandsWidget } from "../../components/memory/ThreeHandsWidget";
+
+An agent working through a stream of tasks keeps running into similar situations, and keeps failing in them. Humans are remarkably good at distilling a lesson from a mistake; an agent is confined to its own memory.
+
+Memory is really a prediction — **memory as prediction**: **similar situations will come up again, and when they do, the agent should act differently.** Everything hard about memory lives in that prediction.
+- Which situations count as similar? Predict too narrowly and a different directory name is enough to miss it; too broadly and it changes decisions that have nothing to do with the lesson.
+- How long does the prediction hold? In a household task, the cup locations the agent worked hard to learn become confident mistakes the moment it moves to another house.
+- Does the memory generalize, and is it even right? Most lessons are written by the agent itself. They read fluently, but they are drawn from one context, sometimes from a few turns of dialogue, so they may not be true, let alone carry over to future tasks.
+
+Here is the picture I will use throughout. At every step, the model's next token is a ball dropped onto a floor with one well per candidate token. The deeper the well, the more likely the token, and greedy decoding lets the ball settle in the deepest one. Memory is anything that reshapes that floor, and there are a few places to push from:
+
+- **Retrieval.** Put retrieved text in front of the model (RAG). It is the most transparent kind of memory and the least targeted: everything in the context conditions every token.
+- **The input vectors.** Put a few learned vectors in front of the model instead of words (TIMA's latent tokens). Smaller and trained for the purpose, but they still enter where the text does.
+- **The weights or a memory state.** Change the computation itself, online (TMEM's fast LoRA weights, MemT-1.0's native memory state). Nothing extra in the prompt, and nothing limits how far a write travels.
+- **The output logits.** Leave the model alone and nudge its final scores with a bounded hand. It can only rearrange wells that are already there.
+
+In an OS task stream, the same lesson — *you are root, drop `sudo`* — looks very different depending on where it is pushed in. Each row below is one state: the one the lesson came from (A), a similar new one (B), and one that has nothing to do with it (C).
+
+<ThreeHandsWidget />
+
+- **Retrieval** is the fastest hand: from the very first write it fixes A and B, with no training at all. But the same sentence lands in every state it is retrieved into, relevant or not, so the unrelated near-tie in row C flips at once too. In real runs, fragmented and implicit information, and highly abstract rules, are hard for it as well.
+- **Weights** need a few gradient steps before A and B change; the wells then keep deepening without limit, and after enough writes the clay drags C along with them.
+- **Latent tokens** transfer like weights, but because they come in through the input, C still gets jostled, only less.
+
+The last column is the yardstick of the ideal case: a perfectly accurate prediction, one that hits only the states it should — moving A and B within a few writes and leaving C exactly where it was. Everything below is measured against it.
+
+## Where to push
+
+It helps to place the work first. The map below puts six systems, plus a preliminary idea of ours, on two axes: where on the way from prompt to next token a write lands, and when it is written.
+
+<MemoryMapWidget />
+
+Write the backbone's next-token distribution at state $h$ as
+
+$$
+\pi_0(y \mid h) \propto \exp z_0(y \mid h),
+$$
+
+so the logit $z_0$ is the depth of a well and greedy decoding picks $\arg\max_y z_0(y \mid h)$. A lesson asks for a different well to be deepest at a particular set of states, and **only** there. Each column of the map fails at that "only" in its own way.
+
+### RAG: look it up, put it in
+
+Retrieval puts past text in front of the model and leaves the model alone:
+
+$$
+\hat a_t \sim \pi_\theta\big(\cdot \mid \tau_{<t},\; \mathrm{Retrieve}(\mathcal{M}, \tau_{<t})\big).
+$$
+
+For a retrieved note $n$, the floor at state $h$ becomes $z_0(\cdot \mid h \oplus n)$. Nothing in that expression says which wells move. A sentence in the prompt conditions every token, so once a note is in, the whole floor shifts, not just the well it was meant for, and its effect on states it was never meant for is whatever the model makes of it.
+
+When I compared paired runs with and without retrieval, four things stood out:
+
+- **Context is a blunt instrument.** One unrelated sentence in the system prompt rewrote the first action on a large share of tasks. Most rewrites were paraphrases, but greedy decoding turns a different first token into a different episode.
+- **Telling is weak against a habit.** "You are already root; do not use `sudo`" removed the habit on only a minority of tasks, and mentioning `sudo` made the model start using it on some tasks where it had not before. The note deepened the very well it described.
+- **Better starts, not better escapes.** Retrieved examples made loops rarer, mostly by improving the first step. Once a loop had started, retrieval almost never got the agent out.
+- **Net gains hide paired losses.** The same memory that won tasks the backbone failed also lost tasks the backbone solved. Averages net the two out; counting paired wins and losses separately shows the damage.
+
+What text does that nothing else can: it can hand the model a **fact it does not have** — a path, a changed API, the fact that this machine has no `sudo` at all. In landscape terms it can create a well where there was none.
+
+### TMEM and MemT: just change the model
+
+TMEM and MemT-1.0 both move memory out of the input and into the computation. They share one piece of physics. To first order, a write $\Delta\theta$ moves the floor at any state $h$ by
+
+$$
+\Delta z(y \mid h) \;\approx\; \nabla_\theta z(y \mid h)^\top \Delta\theta .
+$$
+
+If the write is a gradient step that deepens the well of the fix $y^\star$ at the lesson's state $h_A$, then $\Delta\theta = \eta\, \nabla_\theta z(y^\star \mid h_A)$, and the same well moves at every other state by a kernel:
+
+$$
+\Delta z(y^\star \mid h) \;\approx\; \eta\, \big\langle \nabla_\theta z(y^\star \mid h),\; \nabla_\theta z(y^\star \mid h_A) \big\rangle .
+$$
+
+That kernel is the clay. Pressing at $h_A$ moves every state that shares features with it, in proportion to how much it shares, and nothing in the expression caps how far. The two systems differ in what the clay is and in which directions it may be carved.
+
+**TMEM: carving fast weights along the grain.** TMEM keeps a frozen base $\theta_0$ and a fast update $\Delta_t$ that changes while the agent works:
+
+$$
+a_t \sim \pi_{\theta_0 + \Delta_t}(\cdot \mid c_t), \qquad c_t = (q,\, h_t,\, m_t),
+$$
+
+where $q$ is the task, $h_t$ the interaction history and $m_t$ the working memory in context. When the context grows past a length $L$, a memory trigger fires: the agent turns what is in context into question–answer pairs, a few SGD steps write them into $\Delta$, and the context is emptied:
+
+$$
+(m,\, \Delta,\, h)_{t_i + 1} \;=\; \big(\varnothing,\; \mathcal{T}(\Delta_{t_i}, a_{t_i}),\; \varnothing\big)
+\qquad \text{whenever } \lvert (h_t, m_t) \rvert \ge L .
+$$
+
+The write map $\mathcal{T}$ is ordinary fine-tuning. What makes it a memory with a particular shape is how $\Delta$ is parameterized: a LoRA update $\Delta W = BA$ on the feed-forward layers, with $B$ starting at zero and $A$ frozen to the top-$r$ right singular vectors of the base weight,
+
+$$
+A = V_r^\top \;\; (\text{frozen}), \qquad B_0 = 0, \qquad \Delta W\, x = B\,(A\,x).
+$$
+
+Only $B$ learns, so a write sees the input only through $A x$. Two states look alike to it exactly when they look alike along the top singular directions of $W_0$, which is the grain of the clay. For a target update $\Delta^\star$, the best write with $A$ fixed misses
+
+$$
+E(A) \;=\; \min_B \lVert \Delta^\star - BA \rVert_F^2 \;=\; \lVert \Delta^\star \rVert_F^2 - \lVert \Delta^\star P_{\mathrm{row}(A)} \rVert_F^2 ,
+$$
+
+and TMEM shows that the grain of $W_0$ loses no more than a random $A$ does on average. On top of this, the base model is trained with RL on whole episodes, $J(\theta_0) = \mathbb{E}[R(\tau)]$, with the fast weights held constant in the gradient. What $\theta_0$ learns is *what to write into the QA pairs*, not how the write works.
+
+<GrainWidget />
+
+The figure is schematic, but it shows the two properties that matter here. The grain, not the task, decides which states count as similar: states that differ only across the grain cannot be told apart, so a write meant for one also lands on the other. And nothing caps the shift: $n$ identical writes move every state $n$ times as far. [Dennis et al.](https://arxiv.org/abs/2607.21612) reach a related conclusion from another direction in *Procedural Knowledge Is Not Low-Rank*: procedures that full fine-tuning learns need updates whose effective rank runs from the hundreds to over a thousand, so a low-rank write can lower the loss on a lesson without carrying the procedure.
+
+**MemT-1.0: a slate of fixed size, rewritten at every token.** MemT-1.0 makes the model itself stateful, $\theta_{t+1} \sim P(\cdot \mid X_t, Y_t;\, \theta_t)$, and builds that state into the architecture. Selected blocks run a memory attention beside the ordinary one, $A = A_{\text{ori}} + A_{\text{mem}}$, and the memory is a matrix $M$ rewritten token by token with a gated delta rule:
+
+$$
+M_i \;=\; \big(I - u_i^\top u_i\big)\, D_i\, M_{i-1} \;+\; u_i^\top \big(\omega_i \odot v_i\big),
+\qquad u_i = \sqrt{\beta_i} \odot k_i .
+$$
+
+Each factor is a physical operation on a slate:
+
+- $D_i = \mathrm{Diag}\big[\exp(\lambda_i)\big]$ with $\lambda_i \le 0$: the whole slate fades a little at every token.
+- $I - u_i^\top u_i$: before writing, the eraser wipes what is stored along the current key $k_i$, as hard as the gate $\beta_i$ allows.
+- $u_i^\top (\omega_i \odot v_i)$: the new value is written under that key, scaled by the gate $\omega_i$.
+
+Reading is a lookup by inner product, $R_i = q_i M_i / \sqrt{d_k}$, so a query gets back what was written under keys it overlaps. The update is exactly one gradient step on $\tfrac12 \lVert u_i M - \omega_i \odot v_i \rVert^2$, taken from the faded slate $D_i M_{i-1}$: the same online regression the [TTT post](/blogs/ttt-parametric-memory) was about.
+
+<SlateWidget />
+
+Recall that the kernel is how far one write at $h_A$ moves the floor at another state $h$. For a weight write it is a gradient inner product hidden across the whole network; on the slate it is explicit: a state's floor moves in proportion to how much its query overlaps the keys that were written. The slate has a fixed size, so every write is paid for by something else fading or being overwritten, and a lesson survives only while tokens with overlapping keys stay away. MemT-1.0's own evaluation fits this picture: on long histories that need detailed evidence, strong text memory still leads.
+
+### COVE: why not both
+
+COVE keeps both channels and adds a decision about which one to use. The harness side updates an editable knowledge base and the parametric side updates weights,
+
+$$
+\mathcal{K} \leftarrow U_h(\mathcal{K}, \tau_i, f_i), \qquad \theta \leftarrow U_\theta(\theta, \mathcal{D}_{\text{train}}, \mathcal{K}),
+$$
+
+and the loop is posed as a budget: reward, minus the cost of tokens in context and of training runs,
+
+$$
+\max \; \sum_{i=1}^{T} R_i \;-\; \alpha \sum_{i=1}^{T} C^{\text{tok}}_i \;-\; \beta \sum_{m=1}^{M} C^{\text{train}}_m .
+$$
+
+A judge reads each task's trajectory $\tau_i$ and feedback $f_i$ and routes it to one of `harness_only`, `parametric_candidate` or `hybrid`. A parametric update runs only when one of three conditions holds (a plateau, enough data, or a cold-start failure), and knowledge is labeled volatile, stable or strategic. Only stable entries are considered for the weights, after an A/B check, and the reward penalizes reciting stale volatile names. In landscape terms COVE both reshapes the whole floor through retrieval and carves the clay, and its contribution is a policy for when to do which. That answers a question the other systems leave open: **which experience belongs in text, and which in weights?**
+
+The cost shows up at inference time. When text and adapted weights are both live, a win or a loss has been shaped by two hands at once and cannot be attributed to either. And the routing itself is a judgment about the task, made by a model reading feedback, which is a different thing from asking what the backbone can actually be moved to do.
+
+In my own runs, a more prominent weakness of COVE was that the experience itself was often wrong. The knowledge-base entries are summarized by a model reading feedback, so even perfect routing only decides whether a wrong lesson goes into text or into the weights; and once it is in the weights, the mistake can no longer be seen. COVE's setup also simplifies the benchmark, so how much of its reported gain survives a full task stream is an open question.
+
+### TIMA and Harness-S: learning to go it alone
+
+Both of these systems *internalize*: they take behavior that currently needs outside help and make the model carry it. The physical question is what an update digs toward, meaning which well becomes the target. Both push on the logits in the same form, up to a coefficient $s$:
+
+$$
+s \cdot \nabla_{z} \log \pi(a \mid c) \;=\; s\,\big(\mathbf{e}_{a} - \pi(\cdot \mid c)\big).
+$$
+
+With $s > 0$, the well of action $a$ is pressed down by $s\,(1 - \pi(a))$ and every other well is lifted by its own probability; with $s < 0$ it runs the other way and $a$'s well is lifted. So everything depends on two things: where $a$ comes from, and who sets $s$.
+
+**TIMA: a lens in front of a frozen model.** The backbone $\pi_\theta$ never changes. A small Internalizer $\mathcal{I}_\phi$ reads the task and the last $w$ steps and produces $K$ latent tokens that are placed in the input:
+
+$$
+m_t = \mathcal{I}_\phi\big(q,\, \mathbf{h}_{<t}[-w{:}]\big) \in \mathbb{R}^{K \times d},
+\qquad
+\hat a_t \sim \pi_\theta\big(\cdot \mid q,\, \mathbf{h}_{<t},\, m_t\big).
+$$
+
+Since the backbone is fixed, $\phi$ is the memory. It works like a lens ground for one kind of task: the ball still rolls on the backbone's floor, but the floor is seen through the lens. After each turn the lens is reground on the agent's own action, weighted by how confident the agent was:
+
+$$
+\mathcal{L}(\phi) = -\sum_{t} S_t \, \log \pi_\theta\big(\hat a_t \mid q,\, \mathbf{h}_{<t},\, m_t(\phi)\big),
+\qquad
+S_t = e^{\,E_0 - E_t}\; \mathbf{1}\big[E_t < E_0\big].
+$$
+
+Here $E_t$ is the mean token entropy of the action and $E_0$ a running threshold. TIMA keeps a bank of lenses $\{(\mathcal{Q}_i, \phi_i)\}$, each keyed by the mean embedding of the queries it has served, and a new task starts from the nearest one.
+
+The target is where the ball already is. A step deepens the well it chose, and only if it chose with confidence. That sharpens and stabilizes behavior and carries it through the lens to similar states. On its own, though, a step of this kind cannot reverse a confident mistake; it makes the mistake more confident. TIMA's $s = S_t$ is never negative, so the information that a choice was wrong has to come from somewhere else, and its entropy filter stands in for it.
+
+**Harness-S: change the floor and let the agent roll again.** In Harness-S, $a$ is again the policy's own action, but $s$ comes from a verifier. The policy $\pi_\theta$ makes $n$ attempts at each task $x$ under the base harness $H_0$, giving a group $G_0(x)$, and GRPO computes group-relative advantages:
+
+$$
+A_i = \frac{R_i - \operatorname{mean}(R)}{\max\big(\operatorname{std}(R),\, \epsilon\big)}, \qquad R_i \in \{0, 1\}.
+$$
+
+The trouble is the confident mistake: when all $n$ attempts fail, every $R_i$ is 0, every advantage is zero, and the task teaches nothing. Harness-S prepares a pool of sibling harnesses for this. An LLM editor starts from $H_0$ and derives children, each aimed at a group of failure causes, all sharing $H_0$'s execution interfaces and verifier; the pool grows generation by generation by joint coverage on a validation set and is frozen while the policy trains. Only when all $n$ attempts fail does a router pick $n$ distinct siblings, and the same policy makes one fresh attempt under each, giving a rescue group $G_R(x)$:
+
+$$
+G(x) =
+\begin{cases}
+G_0(x), & \text{if any attempt in } G_0(x) \text{ succeeded}, \\
+G_R(x), & \text{otherwise}.
+\end{cases}
+$$
+
+The update is a PPO-style clipped ratio, with each token conditioned on the context $c_H$ of the harness that generated it:
+
+$$
+\rho = \frac{\pi_\theta(y \mid c_H)}{\pi_{\theta_{\text{old}}}(y \mid c_H)},
+\qquad
+\ell(\rho, A) = \min\big\{\rho A,\; \operatorname{clip}(\rho,\, 1-\eta_-,\, 1+\eta_+)\, A\big\}.
+$$
+
+Evaluation is always under $H_0$ alone.
+
+In landscape terms, a sibling harness swaps in a different floor: its rules (say, "check who you are first") make the fix's well deeper there, so the ball may roll into it on its own, and the verifier confirms that the roll was right. That fills exactly the gap TIMA leaves. The target is still the policy's own action, yet a confident mistake can be reversed, because right and wrong are decided by the verifier and a failed action gets $A < 0$, which lifts its well. The cost is in transfer: the rescue digs under $c_H$, but the wells are needed under $H_0$. In the language of the clay above, how much carries back to $H_0$ depends on the kernel between the two contexts (written $\kappa$ in the figure). The more a sibling harness changes, the harder its rescue is to bring home.
+
+<DigWidget />
+
+## A light push on the logits
+
+The column the map leaves almost empty is the last one. A separate line of decoding-time work — proxy-tuning, ARGS, controlled decoding — keeps a large model frozen and lets a small model or a value function re-weight its next-token distribution. Write the small model's contribution as a tilt $d_\phi(y \mid h)$, and bound it:
+
+$$
+\pi_\phi(y \mid h) \propto \pi_0(y \mid h)\, e^{\,d_\phi(y \mid h)}, \qquad |d_\phi(y \mid h)| \le r .
+$$
+
+That one inequality gives the hand its physics, and it is worth being precise about how little it promises: it is a guarantee about one token at one state, nothing more. For any two tokens $y, y'$,
+
+$$
+\left|\log \frac{\pi_\phi(y \mid h)}{\pi_\phi(y' \mid h)} - \log \frac{\pi_0(y \mid h)}{\pi_0(y' \mid h)}\right| \le 2r,
+$$
+
+so no state, related or not, can have its relative preferences moved by more than a factor of $e^{2r}$, and setting $d_\phi = 0$ gives back the backbone exactly. The same inequality says exactly which lessons are reachable. A token $b$ can become the greedy choice only if its gap to the top well is smaller than $2r$:
+
+$$
+\Delta(b \mid h) \;=\; \max_y z_0(y \mid h) - z_0(b \mid h) \;<\; 2r .
+$$
+
+The hand presses the fix down by $r$ and lifts everything else by $r$; a well whose floor sits more than $2r$ above the bottom can never be made the deepest.
+
+<ReachWidget />
+
+Seen this way, two kinds of lesson come apart.
+
+1. **Habits sit a short step away.** Dropping a `sudo` prefix comes down to one token (`mkdir` instead of `sudo`), and at that token the fix is already the backbone's second or third choice. A modest $r$ reaches it.
+2. **Plan changes sit far above.** "Check whether the directory exists first" is decided on an early word of the plan, and the fix is nowhere near the top, because the backbone has no reason to plan around a fact it only learns after failing. No reasonable $r$ reaches it, and a large $r$ is just a weight update by another route.
+
+The gap is a property of a **single token** at the state where the decision is made, not of whole sampled responses. A lesson the backbone almost never states in full can still sit within reach at the token that matters.
+
+There is a catch, and every system that writes its own memory runs into it. If the agent decides what the lesson was, judges whether it helped, and then writes it, its errors compound — a scale calibrated against its own readings. TMEM's base learns what to write through outcome reward; TIMA keeps only confident turns, and confidence is not the same as being right; COVE relies on a judge. A wrong note at least sits in the prompt where someone can read it. A wrong lesson in weights is silent, and every later write builds on it.
+
+## What I tried
+
+This week I tried one route toward the yardstick of Figure 0, through the last column of the map: a frozen backbone that proposes, and a small side model that applies a bounded tilt and is updated after each task in a stream. At inference nothing reads retrieved text, so every gain and every loss can only come from the side model. It was a short exploration, not a finished method; below is the shape of what I ran into, without the setup or numbers.
+
+### Outcomes alone aren't enough
+
+Learning only from whether each task succeeded moved the side model in the right direction, but slowly, and the lessons that mattered most barely moved. A wasted `sudo` call rarely changes whether a task eventually succeeds, so a success signal cannot see it. Imitating successful trajectories was worse in an instructive way: many successful runs **start with the mistake** and then recover, so imitating the whole run teaches the mistake along with the recovery. The signal has to sit at the step where a failure was fixed.
+
+### Self-written lessons are shaky
+
+When the model wrote its own lesson cards, they read well and were often wrong. The most common "lesson" after a failed `sudo` was to switch to `su`, plausible but wrong on a machine where the agent was simply root. Some correction pairs had the same blind spot: the "fix" only made the error message disappear (creating an empty file so a later command stops complaining). To an outcome-level check, that looks like a repair.
+
+### Safe per step, not per trajectory
+
+Measured offline, with the model forced along the original text, a light bounded write looked excellent: it flipped a stubborn habit on held-out states while barely moving anything else, and beat both a note in the prompt and a soft prefix trained on the same corrections. With real generation, things changed. A response is not one landscape but a long track of them, one per token, and the ball rolls through all of them in order:
+
+<ForkingTrackWidget />
+
+Every write leaves a small tilt in many places, including tokens that have nothing to do with its lesson. Each tilt is far below $r$, but a reasoning trace is full of near-ties, and as writes accumulate the tilts start to exceed their margins: "Create" becomes "Ensure", the next token is conditioned on a different prefix, and the episode goes somewhere else. If $T_t$ is the accumulated tilt at position $t$ and $m_t$ the backbone's margin there, a greedy line of length $L$ survives intact with probability
+
+$$
+P(\text{same line}) \;=\; \prod_{t=1}^{L} P\big(T_t \le m_t\big),
+$$
+
+which decays with every near-tie in the line, whatever $r$ is, once $r$ exceeds the typical near-tie margin. A toy Monte Carlo shows how that plays out:
+
+<DivergenceChart />
+
+1. **Divergence grows with writes while every tilt stays tiny.** After 200 writes the mean tilt is a few hundredths of a logit, nowhere near $r$, yet a large share of long lines have changed.
+2. **The bound does not help.** Switching $r$ from 4 to 1 changes nothing, because no tilt comes close to either. The bound limits how far one token can move, not how many tokens move a little.
+3. **Length and locality are what matter.** Longer outputs cross more knife-edges. Making each write four times more local flattens the curves far more than any change to $r$.
+
+Two things I expected to help made this worse. Replaying old corrections strengthened the right lessons and the wrong ones alike. More gradient steps per write did not help either: one light write per correction beat both replay and longer training.
+
+### Habits vs. facts
+
+Finally I asked a much simpler question: when the agent gets something wrong, does the backbone even propose the right action? Sampling the frozen backbone where it failed split the answer along the same line as the reach figure. For "you are root", the backbone almost never proposed the fix in full, yet the decisive token was within reach and the side model could learn it. For "check first", the decisive word was far out of reach, because the fix depended on a fact the agent only learned after it failed.
+
+That suggests a different way to split experience between channels. When the agent records a correction it already knows both the failed action and the fix that worked, so the gap $\Delta$ of the fix's decisive token can be **computed at write time**, from the backbone's own logits. Sorting can happen then, like a sieve with holes of width $2r$:
+
+<SieveWidget />
+
+COVE already splits experience between channels; the difference here is what decides the split. COVE asks a judge what kind of task or knowledge this is. The sieve asks the backbone how far the fix is from what it would have done, one correction at a time, and the side that receives habits is bounded. Corrections that fall through are habits a bounded hand could in principle learn; corrections that stay on top are facts, and belong in text where they can be read, checked and deleted. Too coarse a mesh lets plan changes through, and they spill exactly as in Figure 7; too fine a mesh sends even easy habits to the prompt.
+
+## Wrapping up
+
+Put the hands side by side once more. Retrieval shifts the whole floor at once: it can create wells the backbone never had, at the cost of moving wells everywhere. Writes into weights or a memory state re-sculpt the clay: they can dig as deep as needed and drag along every state that shares features. A bounded hand on the logits presses only on wells that already exist and never by more than $r$, which keeps each token safe but not each trajectory, because a long response is a track of knife-edges.
+
+None of these hands, ours included, reaches the yardstick of Figure 0. If there is a hybrid worth trying, my guess is that it would not run text and weights side by side at inference, but split experience **at write time**, by the gap of each correction, and let each channel do only what it is good at. That is a guess about how to get closer, not a result. A week is enough to see the shape of it, not to settle it, and three questions decide whether it holds:
+
+- **Does the gap carry over?** The sieve assumes that $\Delta$ where a lesson was learned predicts its reach at later, similar states. I have not tested that.
+- **Can the agent judge itself?** Every failure above traces back to a misjudged lesson. Outcome labels catch some; nothing I tried catches error-suppressing "fixes".
+- **How do you measure harm on a long stream?** Per-token bounds and offline probes looked safe while online episodes drifted. Paired wins and losses from real runs, task by task, were the only measure I ended up trusting.
+
+The [TTT post](/blogs/ttt-parametric-memory) treated memory as a question of capacity: how much a state can hold before it blurs. Agent memory adds a question capacity does not answer: **which future states a single write is betting on, how far it may move the floor there, and who checks that prediction.**
+
+## References
+
+- Patrick Lewis et al. (2020). *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.*
+- Tao Ren et al. (2026). *Scaling Self-Evolving Agents via Parametric Memory* (TMEM). arXiv:2606.04536.
+- MemTensor Team (2026). *MemT-1.0: Towards Memory-Native Evolution.* arXiv:2610.26825.
+- Tianyun Ji et al. (2026). *Learning What to Remember and What to Internalize in LLM Self-Evolution via Adaptive Memory-Parameter Coordination* (COVE). arXiv:2608.01234.
+- Xiaohang Sui et al. (2026). *TIMA: Test-Time Internalization for Agentic Memory.* arXiv:2611.35707.
+- Kangning Zhang et al. (2026). *Harness-S: Learning from Sibling Harnesses for Generalizable Agent Training.* arXiv:2611.04277.
+- Simon Dennis, Kevin Shabahang, Hao Guo, Rivaan Patil (2026). *Procedural Knowledge Is Not Low-Rank: Why LoRA Fails to Internalize Multi-Step Procedures.* arXiv:2607.21612.
+- Alisa Liu et al. (2024). *Tuning Language Models by Proxy.*
+- Maxim Khanov, Jirayu Burapacheep, Yixuan Li (2024). *ARGS: Alignment as Reward-Guided Search.*
+- Sidharth Mudgal et al. (2024). *Controlled Decoding from Language Models.*
+- Yu Sun et al. (2024). *Learning to (Learn at Test Time): RNNs with Expressive Hidden States.*

@@ -1,5 +1,7 @@
 import { Link, useParams } from "react-router";
 import { Page } from "../components/Page";
+import { SignOff } from "../components/SignOff";
+import { Toc } from "../components/Toc";
 import profile from "../content/profile.json";
 import { BlogLangProvider, useBlogLang } from "../lib/blogLang";
 import { formatDate } from "../lib/format";
@@ -21,7 +23,7 @@ function BlogPostContent({ note }: { note: Note }) {
   const Body = activeLang === "zh" && note.zh ? note.zh.Body : note.Body;
 
   return (
-    <article className="post" lang={activeLang === "zh" ? "zh-Hans" : "en"}>
+    <article id="post" className="post" lang={activeLang === "zh" ? "zh-Hans" : "en"}>
       <div className="post__top">
         <Link to="/blogs" className="post__back">
           ← blogs
@@ -57,9 +59,11 @@ function BlogPostContent({ note }: { note: Note }) {
           {note.status && <span className="project__status">{note.status}</span>}
         </div>
       </header>
+      <Toc key={activeLang} rootId="post" label={activeLang === "zh" ? "目录" : "Contents"} />
       <div className="prose">
         <Body />
       </div>
+      <SignOff lang={activeLang} />
     </article>
   );
 }
@@ -68,7 +72,7 @@ export default function BlogPost() {
   const note = findNote(useParams().slug);
   if (!note) return <NotFound />;
   return (
-    <Page>
+    <Page className="page--toc">
       <BlogLangProvider>
         <BlogPostContent note={note} />
       </BlogLangProvider>
