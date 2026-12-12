@@ -85,7 +85,7 @@ export interface TelegraphData {
   ablate: Ablate;
 }
 
-export type Ablation = "nosft" | "drgrpo" | "glueguard";
+export type Ablation = "nosft" | "drgrpo" | "glueguard" | "softgate";
 export type AblateKey = "reward" | "over_budget" | "grad_norm";
 export interface AblateRow {
   run: string;
@@ -93,13 +93,15 @@ export interface AblateRow {
   text: string;
   words: number;
   reward: number;
+  f1: number;
   answers: string[];
 }
 export interface Ablate {
   steps: number[];
   curves: { grpo: Record<AblateKey, { lo: number[]; hi: number[]; mean: number[] }> } & Record<Ablation, Record<AblateKey, number[]>>;
-  final: Record<string, { all: number; over: number; "12": number; "20": number; "30": number }>;
+  final: Record<string, { all: number; over: number; "12": number; "20": number; "30": number; over_by: Record<"12" | "20" | "30", number>; f1: Record<"12" | "20" | "30", number> }>;
   cases: Record<Ablation, { pid: string; budget: number; qas: { q: string; gold: string }[]; rows: AblateRow[] }>;
+  soft: { grpo: Record<"12" | "20" | "30", number>[]; softgate: Record<"12" | "20" | "30", number> };
   glue: { total: number; fired: number; flipped: number; real: [string, number][]; glued: [string, number][]; cjk: number };
 }
 
